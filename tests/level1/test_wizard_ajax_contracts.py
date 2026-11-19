@@ -352,35 +352,38 @@ def test_get_frigate_cameras_action_exists(ajax_source: str) -> None:
     assert "'getFrigateCameras'" in ajax_source
 
 
-def test_get_frigate_cameras_starts_from_camera_take_generic_type(ajax_source: str) -> None:
+def test_get_frigate_cameras_candidates_are_frigate_camera_equipments(ajax_source: str) -> None:
     """
-    Candidate discovery still starts from cmd::byGenericType('CAMERA_TAKE') —
-    the plugin-agnostic Jeedom pattern — then narrows to real Frigate cameras.
+    Candidates are the Frigate plugin's camera equipments (logicalId eqFrigateCamera_*),
+    not any equipment tagged CAMERA_TAKE: the alarm-time prefetch needs the Frigate camera
+    name and the Frigate global URL/port (ADR-17 Amendment 3).
 
     Expected result:
-    - CAMERA_TAKE generic type query present
+    - Frigate equipments enumerated by type, filtered on eqFrigateCamera_
+    - availability reasons are name_missing and frigate_url_missing
     """
-    # Assert: generic-type discovery reused as the candidate pool
-    assert "CAMERA_TAKE" in ajax_source
+    # Assert: Frigate camera equipments are the candidate pool
+    assert "eqFrigateCamera_" in ajax_source
+    # Assert: reasons mirror what _resolvePrefetchTarget() needs
+    assert "'name_missing'" in ajax_source
+    assert "'frigate_url_missing'" in ajax_source
 
 
-def test_get_frigate_cameras_filters_by_frigate_specific_commands(ajax_source: str) -> None:
+def test_get_frigate_cameras_never_gates_on_event_commands(ajax_source: str) -> None:
     """
-    Candidates are filtered to equipments that also expose info_detect_person
-    and info_id by logicalId — the Frigate-specific signal that CAMERA_TAKE
-    alone doesn't guarantee. Swapped from info_url_snapshot in Task 6
-    (ADR-17 amendment, 2026-09-23: that command is a Jeedom-local cached path,
-    unusable by an external CSR — no longer read anywhere in siaDC09).
+    info_id / info_detect_person only exist after a camera's first Frigate event and are
+    not read at alarm time (the event id comes from sia_prefetch_cache). info_url_snapshot is
+    a Jeedom-local cached path, unusable by an external CSR.
 
     Expected result:
-    - byEqLogicIdAndLogicalId lookups for both Frigate-specific commands present
-    - info_url_snapshot is never referenced
+    - none of the three commands, nor CAMERA_TAKE, is referenced in the ajax handler
     """
-    # Assert: precise Frigate-camera filter beyond the generic tag
-    assert "info_detect_person" in ajax_source
-    assert "info_id" in ajax_source
-    # Assert: the unusable Jeedom-cached path is never read
+    # Assert: no gating on Frigate event commands
+    assert "info_detect_person" not in ajax_source
+    assert "info_id" not in ajax_source
     assert "info_url_snapshot" not in ajax_source
+    # Assert: no generic-type discovery
+    assert "CAMERA_TAKE" not in ajax_source
 
 
 def test_get_frigate_cameras_returns_single_list(ajax_source: str) -> None:

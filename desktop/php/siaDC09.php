@@ -422,7 +422,7 @@ $scenarios = scenario::all();
 										<details id="siaDC09-camera-info" style="display:none;margin-bottom:10px;">
 												<summary><i class="fas fa-camera"></i> {{Caméras détectées}} (<span id="siaDC09-camera-info-count"></span> {{disponibles}})</summary>
 												<ul id="siaDC09-camera-info-list" style="margin-top:6px;"></ul>
-												<p class="siaDC09-help">{{Une caméra est disponible si elle porte le type générique CAMERA_TAKE et les commandes info_detect_person et info_id.}}</p>
+												<p class="siaDC09-help">{{Une caméra est disponible si le plugin Frigate lui a attribué un nom et que l'URL et le port du plugin Frigate sont configurés.}}</p>
 											</details>
 											<div id="siaDC09-step3-errors"class="alert alert-danger siaDC09-banner-error" role="alert" style="display:none;"></div>
 											<div class="siaDC09-row" style="margin-bottom:10px;">

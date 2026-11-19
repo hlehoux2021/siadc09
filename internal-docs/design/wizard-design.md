@@ -342,13 +342,10 @@ Zones are loaded as read-only rows. The user cannot add or remove rows.
   number transmitted to the CSR (see "Zone number in the SIA frame" below). It is
   displayed so the user can tell the CSR which physical zone each number designates.
 - **Zone d'alarme**: read-only `<td>`, text from alarm plugin
-- **Action caméra**: `<select>` populated with commands of generic type `CAMERA_TAKE`.
-  First option: `(aucune)` (value `""`). Other options: `Caméra Salon > Snapshot` etc.
-- **URL média**: `<select>` populated with commands of generic type `CAMERA_URL`.
-  First option: `(aucune)` (value `""`).
-
-Both dropdowns are populated by a **single** `getCameraCommands` AJAX call that returns
-two lists (CAMERA_TAKE commands + CAMERA_URL commands) in one round trip.
+- **Caméra Frigate**: `<select>` populated with the Frigate camera equipments
+  (`getFrigateCameras`, see below). First option: `(aucune)` (value `""`). The selected value
+  is stored as `frigate_camera_eqlogic_id`. An info box above the table lists every camera
+  with its availability and the reasons it is unavailable.
 
 ### `sia_zone_mappings` storage
 
@@ -659,41 +656,35 @@ ajax::success(['zones' => $names]);
 > ⚠️ The alarm plugin's internal data structure must be verified at integration time.
 > `getConfiguration('zones')` is the assumed key — adapt if different.
 
-### `getCameraCommands`
+### `getFrigateCameras`
 
-**Direction:** JS → PHP → cmd query by generic type
+**TLDR:** lists the Frigate camera equipments; a camera is *available* when the alarm-time
+prefetch can resolve it (ADR-17 Amendment 3). Replaces the removed `getCameraCommands`.
+
+**Direction:** JS → PHP → `eqLogic::byType('frigate')`
 
 ```
-Request:  GET action=getCameraCommands
+Request:  GET action=getFrigateCameras
 Response: {
-    camera_take: [
-        {id: 42, label: "Caméra Salon > Snapshot"},
-        {id: 44, label: "Caméra Entrée > Snapshot"}
-    ],
-    camera_url: [
-        {id: 43, label: "Caméra Salon > URL flux"},
+    cameras: [
+        {id: 12, label: "Salon",   available: true,  reasons: []},
+        {id: 15, label: "Entrée",  available: false, reasons: ["name_missing"]}
     ]
 }
 ```
 
-**PHP implementation:**
-```php
-// cmd::byGenericType(string $type) is the correct Jeedom API for genericType lookup.
-// cmd::byValue() searches by command value field — wrong for this use case.
-$takeCmds = cmd::byGenericType('CAMERA_TAKE');
-$urlCmds  = cmd::byGenericType('CAMERA_URL');
+| Reason code | Meaning | Mirrors |
+|---|---|---|
+| `name_missing` | `getConfiguration('name')` is empty on the camera equipment | `_resolvePrefetchTarget()` |
+| `frigate_url_missing` | `URL` or `port` is empty in the Frigate plugin's global config | `_resolvePrefetchTarget()` |
 
-$format = function($cmd) {
-    return [
-        'id'    => $cmd->getId(),
-        'label' => $cmd->getEqLogic()->getName() . ' > ' . $cmd->getName(),
-    ];
-};
-ajax::success([
-    'camera_take' => array_map($format, $takeCmds),
-    'camera_url'  => array_map($format, $urlCmds),
-]);
-```
+- Candidates are equipments of type `frigate` whose logicalId starts with `eqFrigateCamera_`
+  (Events and Statistiques equipments are excluded). Cameras from other plugins are not
+  candidates: the runtime needs the Frigate camera name and the Frigate global URL/port.
+- `info_id`, `info_detect_person` and the `CAMERA_TAKE` generic type are **not** criteria. They
+  are not read at alarm time (the event id comes from `sia_prefetch_cache`), and the Frigate
+  plugin only creates them at the camera's first event, so they would wrongly hide a camera
+  that has had no event yet.
 
 ---
 
@@ -1070,24 +1061,11 @@ if (init('action') == 'getZones') {
 
 ---
 
-### Task 3.8 — `siaDC09.ajax.php`: `getCameraCommands`
+### Task 3.8 — `siaDC09.ajax.php`: `getFrigateCameras`
 
-**What:** Returns CAMERA_TAKE and CAMERA_URL commands in one call.
-
-```php
-if (init('action') == 'getCameraCommands') {
-    $format = function($cmd) {
-        return [
-            'id'    => (int) $cmd->getId(),
-            'label' => $cmd->getEqLogic()->getName() . ' > ' . $cmd->getName(),
-        ];
-    };
-    ajax::success([
-        'camera_take' => array_map($format, cmd::byGenericType('CAMERA_TAKE')),
-        'camera_url'  => array_map($format, cmd::byGenericType('CAMERA_URL')),
-    ]);
-}
-```
+**What:** Returns the Frigate camera equipments with `available` and `reasons`. Replaces the
+removed `getCameraCommands` (CAMERA_TAKE / CAMERA_URL). Contract and reason codes:
+see the `getFrigateCameras` section above.
 
 ---
 

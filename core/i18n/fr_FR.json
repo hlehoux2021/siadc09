@@ -78,7 +78,7 @@
     "plugins/siaDC09/desktop/php/siaDC09.php": {
         "Caméras détectées": "Caméras détectées",
         "disponibles": "disponibles",
-        "Une caméra est disponible si elle porte le type générique CAMERA_TAKE et les commandes info_detect_person et info_id.": "Une caméra est disponible si elle porte le type générique CAMERA_TAKE et les commandes info_detect_person et info_id.",
+        "Une caméra est disponible si le plugin Frigate lui a attribué un nom et que l'URL et le port du plugin Frigate sont configurés.": "Une caméra est disponible si le plugin Frigate lui a attribué un nom et que l'URL et le port du plugin Frigate sont configurés.",
         "(choisir)": "(choisir)",
         "Délier du plugin Alarme": "Délier du plugin Alarme",
         "Fermez la page de cet équipement Alarme avant de lier : un enregistrement depuis cette page écraserait le résultat.": "Fermez la page de cet équipement Alarme avant de lier : un enregistrement depuis cette page écraserait le résultat.",
@@ -231,9 +231,8 @@
         "Test du serveur FTPS": "Test du serveur FTPS"
     },
     "plugins/siaDC09/desktop/js/siaDC09.js": {
-        "type générique CAMERA_TAKE absent": "type générique CAMERA_TAKE absent",
-        "commande info_detect_person absente": "commande info_detect_person absente",
-        "commande info_id absente": "commande info_id absente",
+        "nom Frigate de la caméra absent": "nom Frigate de la caméra absent",
+        "URL ou port du plugin Frigate non configuré": "URL ou port du plugin Frigate non configuré",
         "disponible": "disponible",
         "indisponible": "indisponible",
         "« Personnalisé » = mode expert : vous réglez tout.": "« Personnalisé » = mode expert : vous réglez tout.",

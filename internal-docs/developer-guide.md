@@ -163,7 +163,7 @@ Behaviour that differs from what the UI or the design suggests.
 | Event label | Single last-event slot. |
 | Alarm vocabulary | Intrusion only. `fireAlarm` / `panicAlarm` commands are still created by the code and are to be removed. Some arm/disarm edge cases remain open. |
 | Diagnostics | Elapsed ms 0 for alarms; AJAX failure only toasts; times shown in UTC; colour-only status. The inspector may not decode every `[V…]` media variant. |
-| Frigate | `info_detect_person` can stay stuck at 1 after the person left. |
+| Frigate | Only Frigate plugin cameras can be mapped to a zone. The alarm-time snapshot comes from the prefetch cache, not from the Frigate plugin's `info_*` commands. |
 | Environment | Python path with spaces. |
 | Texts | Some notifications hard-code a monitoring-centre name; daemon strings outside `messages.py` (see [i18n](#internationalisation)). |
 

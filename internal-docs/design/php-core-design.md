@@ -1075,7 +1075,7 @@ The reference plugin ([aiodemo](https://github.com/mips2648/jeedom-aiodemo), `co
 |---|---|---|---|
 | `testConnection` | Wizard step 2 | — | `{status: 'ack'|'nak'|'timeout'|'error', message: str}` |
 | `getZones` | Wizard step 3 | — | `[{name: str}, ...]` |
-| `getCameraCommands` | Wizard step 3 | — | `[{id: int, name: str, type: 'CAMERA_TAKE'|'CAMERA_URL'}, ...]` |
+| `getFrigateCameras` | Wizard step 3 | — | `{cameras: [{id: int, label: str, available: bool, reasons: ['name_missing'|'frigate_url_missing', ...]}, ...]}` |
 | `getDiagnosticData` | Diagnostic tab "Actualiser" | — | `{errors: [...], messages: [...], supervision_state: int, supervision_label: str, event_state: int, event_label: str}` — one call refreshes all three panels |
 | `clearDiagnosticData` | Diagnostic tab "Vider" | `target=errors\|messages` | `{success: true}` — clears the corresponding plugin-level config key via `config::save('sia_last_errors'\|'sia_last_messages', '[]', __CLASS__)` |
 | `decodeFrame` | Protocol inspector (5c) expand row | `raw_hex=<hex>`, `key_hex=<hex>\|''` | JSON-encoded `ParsedMessage` dict on success; `{error: str}` on failure — see subprocess contract below |

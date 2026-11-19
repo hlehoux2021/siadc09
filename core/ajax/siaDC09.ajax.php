@@ -281,43 +281,28 @@ try {
     }
 
     if (init('action') == 'getFrigateCameras') {
-        // ADR-17 simplification: a zone maps to one Frigate camera equipment — everything else
-        // (info_detect_person, info_id) is derived by logicalId at alarm time, never stored
-        // separately. CAMERA_TAKE is plugin-agnostic (any camera plugin can tag it), so
-        // candidates are filtered to equipments that also expose both Frigate-specific commands.
-        // info_id (Task 6 swap, away from the Jeedom-cached snapshot path): same
-        // majEventsCmds() sweep, and this filter must stay consistent with what
-        // _resolveFrigateSnapshotUrl() actually reads.
-        // Wizard step 3 info box: every candidate is returned with available + reasons, so the
-        // user sees why a camera cannot be mapped. Candidates = Frigate camera equipments
-        // (logicalId eqFrigateCamera_*, found even when CAMERA_TAKE is missing) plus any
-        // equipment exposing CAMERA_TAKE (plugin-agnostic, as before).
-        $candidates = [];
-        foreach (eqLogic::byType('frigate') ?: [] as $frigateEq) {
-            if (strpos((string) $frigateEq->getLogicalId(), 'eqFrigateCamera_') === 0) {
-                $candidates[(int) $frigateEq->getId()] = $frigateEq;
-            }
-        }
-        $takeEqLogicIds = [];
-        foreach (cmd::byGenericType('CAMERA_TAKE') ?? [] as $takeCmd) {
-            $eqLogic = $takeCmd->getEqLogic();
-            if (!is_object($eqLogic)) {
+        // ADR-17: a zone maps to one Frigate camera equipment. Availability mirrors exactly what
+        // _resolvePrefetchTarget() needs at alarm time (ADR-17 Amendment 3, prefetch cache): the
+        // camera's Frigate name (configuration 'name') and the Frigate plugin's global URL/port.
+        // The Frigate plugin's per-event commands and the camera generic type are never read at
+        // alarm time, and the commands only appear after the camera's first event, so they must
+        // not gate availability.
+        // Every candidate is returned with available + reasons, so the wizard step 3 info box
+        // tells the user why a camera cannot be mapped.
+        $frigateUrlConfigured = config::byKey('URL', 'frigate', '') !== ''
+            && (string) config::byKey('port', 'frigate', '') !== '';
+        $cameras = [];
+        foreach (eqLogic::byType('frigate') ?: [] as $eqLogic) {
+            if (strpos((string) $eqLogic->getLogicalId(), 'eqFrigateCamera_') !== 0) {
                 continue;
             }
-            $takeEqLogicIds[(int) $eqLogic->getId()] = true;
-            $candidates[(int) $eqLogic->getId()] = $eqLogic;
-        }
-        $cameras = [];
-        foreach ($candidates as $eqLogicId => $eqLogic) {
+            $eqLogicId = (int) $eqLogic->getId();
             $reasons = [];
-            if (!isset($takeEqLogicIds[$eqLogicId])) {
-                $reasons[] = 'generic_type_missing';
+            if ((string) $eqLogic->getConfiguration('name', '') === '') {
+                $reasons[] = 'name_missing';
             }
-            if (!is_object(cmd::byEqLogicIdAndLogicalId($eqLogicId, 'info_detect_person'))) {
-                $reasons[] = 'cmd_info_detect_person';
-            }
-            if (!is_object(cmd::byEqLogicIdAndLogicalId($eqLogicId, 'info_id'))) {
-                $reasons[] = 'cmd_info_id';
+            if (!$frigateUrlConfigured) {
+                $reasons[] = 'frigate_url_missing';
             }
             $cameras[] = [
                 'id'        => $eqLogicId,

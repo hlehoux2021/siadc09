@@ -1353,9 +1353,8 @@ function siaDC09_loadZoneTable(zones, zoneMapping, cameras) {
 // Reason code (from getFrigateCameras) -> user-facing text
 function siaDC09_cameraReasonLabel(reason) {
   var labels = {
-    generic_type_missing: '{{type générique CAMERA_TAKE absent}}',
-    cmd_info_detect_person: '{{commande info_detect_person absente}}',
-    cmd_info_id: '{{commande info_id absente}}'
+    name_missing: '{{nom Frigate de la caméra absent}}',
+    frigate_url_missing: '{{URL ou port du plugin Frigate non configuré}}'
   }
   return labels[reason] || reason
 }
@@ -1388,8 +1387,8 @@ function siaDC09_buildZoneRow(zoneNumber, zoneName, saved, cameras) {
   $tr.append($('<td>').text(zoneNumber))
   $tr.append($('<td>').text(zoneName))
 
-  // Single Frigate camera select — info_detect_person/info_url_snapshot are derived by
-  // logicalId at alarm time (ADR-17), never stored as separate config fields.
+  // Single Frigate camera select — the event id comes from the prefetch cache at alarm time
+  // (ADR-17 Amendment 3), never stored as a separate config field.
   var $cameraSelect = $('<select class="form-control siaDC09-zone-frigate-camera">')
   $cameraSelect.append($('<option value="">').text('(aucune)'))
   ;(cameras || []).forEach(function(cam) {

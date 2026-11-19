@@ -515,10 +515,10 @@ class TestResolveFrigateSnapshotUrlNeverThrows:
 
 
 class TestGetFrigateCamerasAction:
-    """New AJAX action discovers Frigate cameras precisely — CAMERA_TAKE-tagged AND exposing
-    both info_detect_person and info_id on the same equipment (Task 1.2, swapped from
-    info_url_snapshot to info_id in Task 6 — same majEventsCmds() sweep, and this filter
-    must stay consistent with what the resolver actually reads)."""
+    """AJAX action lists the Frigate camera equipments with an availability that mirrors what
+    _resolvePrefetchTarget() needs at alarm time (ADR-17 Amendment 3): the camera's Frigate
+    name and the Frigate plugin's global URL/port. info_id, info_detect_person and CAMERA_TAKE
+    are never read at alarm time, so they must not gate availability."""
 
     def test_action_exists(self, get_frigate_cameras_body: str) -> None:
         """
@@ -528,26 +528,34 @@ class TestGetFrigateCamerasAction:
         # Assert: new dedicated discovery action present
         assert get_frigate_cameras_body != ""
 
-    def test_starts_from_camera_take_generic_type(self, get_frigate_cameras_body: str) -> None:
+    def test_never_gates_on_event_commands_or_camera_take(self, get_frigate_cameras_body: str) -> None:
         """
-        Expected result:
-        - candidates come from cmd::byGenericType('CAMERA_TAKE'), same starting point as the
-          existing plugin-agnostic getCameraCommands action
-        """
-        # Assert: reuses the existing generic-type discovery as its candidate pool
-        assert re.search(r"byGenericType\(\s*['\"]CAMERA_TAKE['\"]", get_frigate_cameras_body)
+        The Frigate plugin only creates info_id / info_detect_person at a camera's first event,
+        and the alarm-time resolver reads neither (event id comes from sia_prefetch_cache).
 
-    def test_filters_by_info_detect_person_and_info_id(self, get_frigate_cameras_body: str) -> None:
-        """
         Expected result:
-        - candidates are filtered to those whose equipment also has both
-          info_detect_person and info_id (the Frigate-specific signal)
+        - availability never depends on info_id, info_detect_person or CAMERA_TAKE
         """
-        # Assert: precise filter beyond the generic CAMERA_TAKE tag, scoped per-equipment
-        assert re.search(r"byEqLogicIdAndLogicalId\([^;]*['\"]info_detect_person['\"]", get_frigate_cameras_body)
-        assert re.search(r"byEqLogicIdAndLogicalId\([^;]*['\"]info_id['\"]", get_frigate_cameras_body)
+        # Assert: no event-command lookup
+        assert "info_id" not in get_frigate_cameras_body
+        assert "info_detect_person" not in get_frigate_cameras_body
+        # Assert: no generic-type discovery of non-Frigate cameras
+        assert "CAMERA_TAKE" not in get_frigate_cameras_body
+        assert "byGenericType(" not in get_frigate_cameras_body
         # Assert: the unscoped, array-returning byLogicalId() is never used here either
         assert "byLogicalId(" not in get_frigate_cameras_body
+
+    def test_checks_what_the_prefetch_target_needs(self, get_frigate_cameras_body: str) -> None:
+        """
+        Expected result:
+        - availability reads the camera's configuration 'name' and the Frigate plugin's global
+          URL and port, exactly like _resolvePrefetchTarget()
+        """
+        # Assert: camera name read from the equipment configuration
+        assert re.search(r"getConfiguration\(\s*['\"]name['\"]", get_frigate_cameras_body)
+        # Assert: Frigate global URL and port read from the plugin config
+        assert re.search(r"config::byKey\(\s*['\"]URL['\"]\s*,\s*['\"]frigate['\"]", get_frigate_cameras_body)
+        assert re.search(r"config::byKey\(\s*['\"]port['\"]\s*,\s*['\"]frigate['\"]", get_frigate_cameras_body)
 
     def test_never_filters_by_info_url_snapshot(self, get_frigate_cameras_body: str) -> None:
         """
@@ -570,15 +578,13 @@ class TestGetFrigateCamerasAction:
         assert "camera_take" not in get_frigate_cameras_body
         assert "camera_url" not in get_frigate_cameras_body
 
-    def test_discovers_frigate_cameras_beyond_camera_take(self, get_frigate_cameras_body: str) -> None:
+    def test_discovers_only_frigate_camera_equipments(self, get_frigate_cameras_body: str) -> None:
         """
-        Wizard step 3 info box: cameras lacking the CAMERA_TAKE generic type must still be listed.
-
         Expected result:
-        - candidates also come from the 'frigate' plugin equipments, restricted to cameras
+        - candidates come from the 'frigate' plugin equipments, restricted to cameras
           by their eqFrigateCamera_ logicalId (Events / Statistiques equipments are excluded)
         """
-        # Assert: Frigate equipments are enumerated, not only CAMERA_TAKE commands
+        # Assert: Frigate equipments are enumerated
         assert re.search(r"eqLogic::byType\(\s*['\"]frigate['\"]", get_frigate_cameras_body)
         # Assert: only camera equipments are kept
         assert "eqFrigateCamera_" in get_frigate_cameras_body
@@ -587,16 +593,14 @@ class TestGetFrigateCamerasAction:
         """
         Expected result:
         - each camera carries 'available' and 'reasons' instead of being silently dropped
-        - the 3 reasons are reported: missing generic type, missing info_detect_person,
-          missing info_id
+        - the 2 reasons are reported: missing Frigate camera name, missing Frigate URL/port
         """
         # Assert: availability flag and reasons list are part of the response shape
         assert "'available'" in get_frigate_cameras_body
         assert "'reasons'" in get_frigate_cameras_body
         # Assert: one reason code per unmet condition
-        assert "'generic_type_missing'" in get_frigate_cameras_body
-        assert "'cmd_info_detect_person'" in get_frigate_cameras_body
-        assert "'cmd_info_id'" in get_frigate_cameras_body
+        assert "'name_missing'" in get_frigate_cameras_body
+        assert "'frigate_url_missing'" in get_frigate_cameras_body
 
 
 class TestExecuteWiresMediaUrlConditionally:
