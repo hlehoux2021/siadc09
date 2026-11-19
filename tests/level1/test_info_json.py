@@ -174,17 +174,22 @@ def test_info_json_description_fr_present(info: dict) -> None:
     )
 
 
-def test_info_json_licence_is_agpl(info: dict) -> None:
+def test_info_json_licence_matches_license_file(info: dict) -> None:
     """
-    Licence must be 'AGPL' for Market submission. Required field.
+    Licence must be 'GPL', consistent with the GNU GPL v2 text in the LICENSE file
+    (commit 1465192 moved it from AGPL to GPL). Required field.
 
     Expected result:
-    - licence == 'AGPL'
+    - licence == 'GPL'
+    - the LICENSE file is the GNU General Public License
     """
     # Assert: licence field present and correct
-    assert info.get("licence") == "AGPL", (
-        f"info.json licence must be 'AGPL', got '{info.get('licence')}'"
+    assert info.get("licence") == "GPL", (
+        f"info.json licence must be 'GPL', got '{info.get('licence')}'"
     )
+    # Assert: the declared licence matches the licence text shipped in the repo
+    license_text = (_PROJECT_ROOT / "LICENSE").read_text(encoding="utf-8")
+    assert "GNU GENERAL PUBLIC LICENSE" in license_text, "LICENSE must be the GNU GPL"
 
 
 def test_info_json_author_present(info: dict) -> None:
@@ -232,18 +237,24 @@ def test_info_json_description_fr_market_length(info: dict) -> None:
 
 
 @pytest.mark.parametrize("key", ["documentation", "documentation_beta"])
-def test_info_json_doc_urls_use_language_placeholder(info: dict, key: str) -> None:
+def test_info_json_doc_urls_point_to_french_docs(info: dict, key: str) -> None:
     """
-    Stable and beta documentation URLs are declared and language-aware.
+    Stable and beta documentation URLs target the French documentation
+    (commit 1465192 replaced the #language# placeholder with fr_FR).
 
     Expected result:
-    - key present, https URL, contains #language#
+    - key present, https URL, ends with /fr_FR/, no #language#
+    - the page it resolves to exists in docs/
     """
     url = info.get(key, "")
     # Assert: URL present and https
     assert url.startswith("https://"), f"info.json {key} must be an https URL, got {url!r}"
-    # Assert: Jeedom substitutes #language# with the user's locale
-    assert "#language#" in url, f"info.json {key} must contain #language#"
+    # Assert: fixed French documentation root
+    assert url.endswith("/fr_FR/"), f"info.json {key} must point to fr_FR/, got {url!r}"
+    # Assert: no per-language substitution
+    assert "#language#" not in url, f"info.json {key} must not use #language#"
+    # Assert: the target page exists in the repo
+    assert (_PROJECT_ROOT / "docs" / "fr_FR" / "index.md").is_file(), "docs/fr_FR/index.md missing"
 
 
 @pytest.mark.parametrize("key", ["changelog", "changelog_beta"])
