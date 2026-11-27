@@ -190,13 +190,66 @@ notes = [
 ]
 
 [[entry]]
+id = 16
+type = "story"
+title = "18.16 — Manual alarm event as the single media source, one entry per trip"
+description = "At the sensor trip the prefetch creates one manual Frigate event labelled alarm, lasting 20 s, and reports it as the only source of the media: the snapshot, the [V] clip (the event's clip, -10 s to +20 s around the trip) and the FTP/FTPS photo series (30 frames from the event's start, trip-10 s to trip+19 s). The 25 s event search, its ranking, the clip-ready upgrade and the search for an existing event are removed for every transport. Frigate keeps the manual event in its archive, so the user has a trace of what was sent that the continuous recording does not guarantee. Each trip has its own entry, identified by its zone and its manual event id; the BA takes the frames of its trip. A new trip never stops an upload in progress; only an entry whose BA has not been sent is replaced."
+verify = "With the photo on over FTPS and on a camera that already has a person event: the prefetch makes one create call and no event query, nothing is polled, and the manual event has the label alarm and a 20 s duration; the snapshot, the [V] clip URL and the photo series all come from the manual event; the series holds 30 frames numbered from 0001 starting at the event's start time; for the URL transport [U] and [V] are the same source. Two trips on two zones before their BA give two uploads, each with its own trip's frames. Two trips on one zone before its BA (repeated trips) give each BA the frames of its own trip. A trip during an upload in progress does not stop that upload. A BA clears its entry and a later trip starts clean. The tests for the replaced behaviour (ranking, upgrade, 25 s, 30 s manual duration) are removed or rewritten."
+covers = ["E18-R2"]
+after = [5, 14, 15]
+hitl = false
+risk = "medium"
+references = ["design-early-frame-fetch.md#16-the-manual-alarm-event-as-the-single-source", "design-early-frame-fetch.md#19-several-close-trips"]
+notes = [
+  "Decision (user, 2026-11-27): the CSR only wants -10 s to +20 s around the trip. The manual event is the single source for every transport; the search for an existing event, the 5 minute look-back, the label exclusion, the window rule s = max(min(existing start, trip-10), trip-30), the clip source of Q9 and the clip case C all go away. Supersedes the Q7 and Q9 decisions and the existing-event decisions of 2026-11-24.",
+  "Decision (user, 2026-11-27): a manual event labelled alarm is always created at the trip. Frigate keeps it in the archive, unlike the continuous recording, so there is an independent trace of what was uploaded to the CSR.",
+  "Decision (2026-11-27): MANUAL_EVENT_DURATION_S goes from 30 to 20. In Frigate 0.17.0 the event starts at creation minus the record pre-capture setting and ends at creation plus the duration, so the clip is -pre-capture to +20 s. The start is Frigate's setting, not ours: 10 s in production (-10/+20), 5 s on test-frigate (-5/+20), so test expectations use the real start_time of the event row. The daemon never assumes 10 s: the series starts at the event's start_time, and the clip is the event's clip. The user documentation states the prerequisite of 10 s pre-capture on the alarm cameras; the daemon logs a WARNING when start_time is not 10 s before the creation time.",
+  "Decision (user, 2026-11-27): the trip and the BA follow the alarm plugin's three modes, which this story must support: one trip for the whole alarm (no auto rearm, zones not split), one trip per zone (zones split), repeated trips (auto rearm). In plugin-alarm, immediate actions and standard actions each run once unless auto rearm is on, or zones are split and the zone has not run yet; with auto rearm on, every trip runs both again, each with its own trigger delay.",
+  "Decision (user, 2026-11-24): the trip and BA are keyed by zone, not by camera. Refined 2026-11-27: the entry is identified by the zone and its manual event id, so repeated trips on one zone keep separate entries; one camera serves one zone, and two zones that overlap visually are two sensors, which is accepted.",
+  "Decision (user, 2026-11-27): Frigate is assumed configured and sized for the need. The plugin handles no Frigate slowness, no concurrency between alarms and no FTP upload delay or wave; no WARNING or notification for them. Prerequisites stated in the user documentation: continuous recording of 1 to 2 minutes, record pre-capture of 10 s on the alarm cameras, and a trigger delay of 30 s at least. The BA never waits for images: its frame is queued before the upload task starts, the upload is launched once in on_message, and a CSR retransmission does not start it again.",
+  "Decision: the 25 s event search goes for every transport; the snapshot is the one taken at the trip. Supersedes ADR-17 Amendment 4 and ticket 14-4 for the ranking, the clip-ready upgrade and the polling (user, 2026-11-23).",
+  "Q8 answered for Frigate 0.17.0 (2026-11-25): the manual event id is the creation epoch, a dash and 6 random characters (create_event in event.py), taken from Frigate's own clock. This is an implementation detail, not a contract; the daemon uses the event row's start_time and the creation epoch of the create response, and a test pins the reading.",
+  "Decision (user, 2026-11-27): the trigger delay must be 30 s at least. The BA then comes after the manual event ends (+20 s), so its clip exists when the CSR or the daemon fetches it; the 18.5 retries are unchanged. A shorter delay is outside the supported setup.",
+  "Open question: does Frigate accept several manual events at once on one camera (repeated trips within 20 s)? Test on test-frigate before the build.",
+  "Risk: the PHP cache is keyed by camera today (sia_prefetch_cache on the camera eqLogic); moving it to the zone and event id also touches the URL transport readers. Check the extent when planning.",
+  "Check in the plan: the old 30 s start filter (PREFETCH_AFTER_BUFFER_S) and every use of the search result go; list which tests change.",
+  "Code to change: resources/siadc09d/frigate_prefetch.py (prefetch_alarm_media, create_manual_event, MANUAL_EVENT_DURATION_S), resources/siadc09d/daemon.py (_run_prefetch, on_message), core/class/siaDC09Cmd.class.php (prefetch cache key, payload), core/class/siaDC09.class.php (_handlePrefetchResult); tests/level1, tests/level2, PHP tests; internal-docs/design/daemon-design.md, user docs (pre-capture and continuous recording prerequisites), changelog.",
+]
+
+[[entry]]
+id = 17
+type = "story"
+title = "18.17 — Segment-driven early frame fetch"
+description = "From the trip, the daemon lists Frigate's recording segments and cuts each frame of the series only once its segment is listed (GET /api/<camera>/recordings?after&before), keeps the frames in a frame store keyed by zone (TTL 120 s, 128 MB cap, purge on disarm), and at the BA uploads the frames it holds over one FTP connection without waiting for the rest. A refused frame is not retried and its 404 body is logged; there is no cap on concurrent extractions. With no entry at the BA the same fetcher runs at the BA. PHP sends a series flag with prefetchEvent when the equipment wants the photo by FTP or FTPS."
+verify = "Level 1 and 2 tests: frames requested only for listed segments, a gap skipped, no retry, numbers consecutive; a BA with a complete entry makes no frame request and uploads every frame; a BA with frames still due uploads what it holds at once; a BA with no entry fetches at the BA as 18.15 does; the BA frame is queued before the first Frigate call of the upload and a clip wait of up to CLIP_MAX_WAIT_S delays neither the BA nor the end of the photo series; a second trip replaces the zone's entry; disarm purges; the series flag is sent only for FTP/FTPS with media and photo on. The field run (3 BA within 9 s, BA to end of upload at most 10 s) is done in 18.9."
+covers = ["E18-R2", "E18-R3"]
+after = [6, 14, 16]
+hitl = false
+risk = "high"
+unknown = "On hold (user, 2026-11-25): FTP latency is accepted, so this story waits. Reopen only after the pipeline option P1 (design section 18) has been tried and the CSR has given a media delay target."
+references = ["design-early-frame-fetch.md#5-timeline-event-created-at-the-trip", "design-early-frame-fetch.md#7-segment-fetcher", "design-early-frame-fetch.md#8-frame-store", "design-early-frame-fetch.md#10-observability", "design-early-frame-fetch.md#15-tests"]
+notes = [
+  "Decision (user, 2026-11-27): Frigate is assumed sized for the need and the upload manages no delay or wave, so the risks and the fallback below (late segments, wave margin, option D) are not handled by the plugin; they are kept only as the record of the 2026-11-23 analysis.",
+  "On hold (user, 2026-11-25), confirmed 2026-11-27: FTP latency is accepted. The cheaper option P1 (send frame n while frame n+1 is cut, one connection, no store, no TTL) is recommended first; it would be its own story, written when the user asks. With 18.16 the window is fixed: 30 frames from the manual event's start (trip-10 s to trip+19 s), so the existing-event start no longer enters the fetcher.",
+  "Decision: no retry of a refused frame; the 404 body is logged (user, 2026-11-23).",
+  "Decision: no cap on concurrent extractions: Frigate must be able to provide, its capacity being unknown; a burst of three simultaneous zones on three cameras is marginal (user, 2026-11-24).",
+  "Decision: no wait after the BA for late frames: nominal trigger delay is 30 s and is the recommended setup; a user who shortens it wants the alarm earlier, so the BA sends what it has (user, 2026-11-24).",
+  "Decision: no height parameter and no resizing: the stream resolution is Frigate's and the camera's setting, the frames are used as received (user, 2026-11-24).",
+  "Decision: frames are fetched from the trip on, never before Frigate lists their segment; Frigate continuous recording of 1 to 2 minutes is a prerequisite of the plugin, to state in the user documentation (user, 2026-11-23).",
+  "Decision: the clip is fetched after the BA, as in 18.5; the BA frame is queued before any upload work and the upload is a tracked task, as today (user, 2026-11-24).",
+  "Risk: at a 30 s delay the last frames (trip + 10 to + 19 s) may not be listed at the BA: the segment is listed 0 to about 5 s after its end and the last extractions take about 3 to 9 s, so the series can be shorter by up to about 10 frames, numbered without a gap. Measure it with the logs of the design section 10; the parade, if needed, is a shorter tail after the trip (user decision).",
+  "Risk: many extractions on the Frigate host that also runs detection can delay the listing of the segments the fetcher waits for (design section 9). The log of the segment age at listing shows it. Fallback: design option D (one clip.mp4 and local extraction).",
+  "Code to change: resources/siadc09d/frigate_prefetch.py (SegmentFetcher, FrameStore, fetch_recording_frame returns the 404 body, fetch_event_frames replaced), resources/siadc09d/daemon.py (_run_prefetch, _run_ftps_upload, _upload_series, disarm), core/class/siaDC09Cmd.class.php (series flag); tests/level1, tests/level2, PHP tests; internal-docs/design/daemon-design.md, user docs (continuous recording prerequisite), changelog.",
+]
+
+[[entry]]
 id = 9
 type = "story"
 title = "18.9 — Field validation against a real FTPS server"
 description = "Runs the whole path against the user's real server and records the evidence."
-verify = "A real alarm on test-jeedom puts its snapshot and clip on the server and the CSR still gets the frame; the evidence is written in the story."
+verify = "A real alarm on test-jeedom puts its snapshot and clip on the server and the CSR still gets the frame; the evidence is written in the story. The 2026-11-23 run is repeated (3 BA within 9 s on three zones): BA to end of upload at most 10 s, with the logs of 18.17 (segment age at listing, frames held at the BA) recorded for the open questions on listing delay and wave margin."
 covers = ["E18-R1", "E18-R2", "E18-R3"]
-after = [4, 5, 6, 7, 8, 11, 12]
+after = [4, 5, 6, 7, 8, 11, 12, 13, 14, 15, 16, 17]
 hitl = true
 risk = "low"
 
@@ -207,6 +260,6 @@ title = "18.10 — Refactor sweep"
 description = "Cleanup of the epic's code from the plans and the review findings deferred during the epic."
 verify = "The level 1 and level 2 suites pass unchanged and the deferred findings are closed or recorded."
 covers = []
-after = [1, 2, 3, 4, 5, 6, 7, 8, 11, 12]
+after = [1, 2, 3, 4, 5, 6, 7, 8, 11, 12, 13, 14, 15, 16, 17]
 hitl = false
 risk = "low"
