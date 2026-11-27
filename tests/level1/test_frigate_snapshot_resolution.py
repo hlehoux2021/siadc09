@@ -105,6 +105,11 @@ def resolve_clip_body(php_cmd_source: str) -> str:
 
 
 @pytest.fixture(scope="module")
+def media_body(php_cmd_source: str) -> str:
+    return _extract_method_body(php_cmd_source, "_resolveFrigateMediaUrl")
+
+
+@pytest.fixture(scope="module")
 def build_media_url_body(php_cmd_source: str) -> str:
     return _extract_method_body(php_cmd_source, "_buildFrigateMediaUrl")
 
@@ -171,38 +176,25 @@ class TestResolveFrigateSnapshotUrlReadsCorrectCommands:
     since those were the exact data source that made Option A untenable (staleness, no label
     filter). Builds media_url from the configured template exactly as before (Task 6, unchanged)."""
 
-    def test_reads_frigate_camera_eqlogic_id(self, resolve_snapshot_body: str) -> None:
+    def test_zone_queue_replaces_shared_cache(self, php_cmd_source: str) -> None:
         """
         Expected result:
-        - the zone entry's frigate_camera_eqlogic_id field is read
+        - the shared sia_prefetch_cache attribute is gone; the queue key is built by siaDC09
         """
-        # Assert: new simplified schema field is read
-        assert "frigate_camera_eqlogic_id" in resolve_snapshot_body
+        # Assert: per-zone queue via the shared key helper
+        assert "sia_prefetch_cache" not in php_cmd_source
+        assert "siaDC09::prefetchQueueKey(" in php_cmd_source
 
-    def test_reads_prefetch_cache_keyed_by_eqlogic_id(self, resolve_snapshot_body: str) -> None:
+    def test_checks_ttl_only(self, media_body: str) -> None:
         """
         Expected result:
-        - the eqLogic's sia_prefetch_cache is read via getCache()
-        - the cache entry is indexed by the camera's eqLogic id
+        - the entry's age is compared against PREFETCH_CACHE_TTL; no found flag (a queued
+          entry always is a created event)
         """
-        # Assert: reads the Jeedom-side cache written by siaDC09::_handlePrefetchResult()
-        assert "getCache('sia_prefetch_cache'" in resolve_snapshot_body
-        # Assert: entry lookup is keyed by the camera eqLogic id, not by zone name or anything else
-        assert re.search(r"\$cache\[\s*\(int\)\s*\$eqLogicId\s*\]", resolve_snapshot_body)
-
-    def test_checks_found_flag_and_ttl(self, resolve_snapshot_body: str) -> None:
-        """
-        AC6: only a confirmed, non-expired hit resolves to a URL — a miss, a missing entry,
-        or an expired entry must all resolve to null (no third fallback tier).
-
-        Expected result:
-        - the entry's 'found' key gates the result
-        - the entry's age is compared against PREFETCH_CACHE_TTL
-        """
-        # Assert: found flag is checked before trusting the entry
-        assert "'found'" in resolve_snapshot_body
+        # Assert: no found flag
+        assert "'found'" not in media_body
         # Assert: TTL expiry is enforced
-        assert "PREFETCH_CACHE_TTL" in resolve_snapshot_body
+        assert "PREFETCH_CACHE_TTL" in media_body
 
     def test_never_reads_info_detect_person_or_info_id(self, resolve_snapshot_body: str) -> None:
         """
@@ -230,21 +222,21 @@ class TestResolveFrigateSnapshotUrlReadsCorrectCommands:
         # Assert: the unusable Jeedom-cached path is never read
         assert "info_url_snapshot" not in resolve_snapshot_body
 
-    def test_reads_media_url_template_config(self, resolve_snapshot_body: str) -> None:
+    def test_reads_media_url_template_config(self, media_body: str) -> None:
         """
         Expected result:
         - the eqLogic's frigate_media_url_template configuration key is read
         """
         # Assert: the configurable template (literal placeholders only, never a real secret)
-        assert "frigate_media_url_template" in resolve_snapshot_body
+        assert "frigate_media_url_template" in media_body
 
-    def test_calls_build_frigate_media_url(self, resolve_snapshot_body: str) -> None:
+    def test_calls_build_frigate_media_url(self, media_body: str) -> None:
         """
         Expected result:
         - the resolver delegates URL construction to _buildFrigateMediaUrl()
         """
         # Assert: URL reassembly is delegated to the dedicated builder, not inlined here
-        assert "_buildFrigateMediaUrl(" in resolve_snapshot_body
+        assert "_buildFrigateMediaUrl(" in media_body
 
     def test_never_uses_unscoped_by_logical_id(self, resolve_snapshot_body: str) -> None:
         """
@@ -422,7 +414,7 @@ class TestBuildFrigateMediaUrl:
 
 class TestResolveFrigateClipUrlExists:
     """Story 14-3: _resolveFrigateClipUrl() is _resolveFrigateSnapshotUrl()'s sibling —
-    same cache entry, same TTL rule, gated on 'clip_found' instead of 'found'."""
+    same event, same TTL rule (ticket 18.16: no clip_found flag any more)."""
 
     def test_method_exists(self, resolve_clip_body: str) -> None:
         """
@@ -432,56 +424,54 @@ class TestResolveFrigateClipUrlExists:
         # Assert: helper method present
         assert resolve_clip_body != ""
 
-    def test_gates_on_clip_found_not_found(self, resolve_clip_body: str) -> None:
+    def test_does_not_gate_on_clip_found(self, resolve_clip_body: str, media_body: str) -> None:
         """
         Expected result:
-        - the method checks the cache entry's 'clip_found' key, not 'found'
+        - no clip_found flag any more: snapshot and clip come from the same event
         """
-        # Assert: gated on the clip-specific flag
-        assert "'clip_found'" in resolve_clip_body
+        # Assert: flag gone
+        assert "clip_found" not in resolve_clip_body + media_body
 
-    def test_reads_prefetch_cache_keyed_by_eqlogic_id(self, resolve_clip_body: str) -> None:
+    def test_no_longer_reads_the_shared_cache_attribute(self, resolve_clip_body: str, media_body: str) -> None:
         """
         Expected result:
-        - reads the same sia_prefetch_cache, keyed by the camera's eqLogic id — the same
-          cache _resolveFrigateSnapshotUrl() reads, not a separate one
+        - neither the clip resolver nor the shared one reads sia_prefetch_cache (ticket 18.16)
         """
-        # Assert: same cache mechanism as the snapshot resolver
-        assert "getCache('sia_prefetch_cache'" in resolve_clip_body
-        assert re.search(r"\$cache\[\s*\(int\)\s*\$eqLogicId\s*\]", resolve_clip_body)
+        # Assert: the per-zone queue replaced the shared attribute
+        assert "sia_prefetch_cache" not in resolve_clip_body + media_body
 
-    def test_checks_ttl(self, resolve_clip_body: str) -> None:
+    def test_checks_ttl(self, media_body: str) -> None:
         """
         Expected result:
         - the same PREFETCH_CACHE_TTL expiry rule is enforced (no independent clip TTL)
         """
         # Assert: TTL expiry enforced, same constant as the snapshot resolver
-        assert "PREFETCH_CACHE_TTL" in resolve_clip_body
+        assert "PREFETCH_CACHE_TTL" in media_body
 
-    def test_reads_media_url_template_config(self, resolve_clip_body: str) -> None:
+    def test_reads_media_url_template_config(self, media_body: str) -> None:
         """
         Expected result:
         - reads the same frigate_media_url_template configuration key
         """
         # Assert: same configurable template, no new config field
-        assert "frigate_media_url_template" in resolve_clip_body
+        assert "frigate_media_url_template" in media_body
 
-    def test_calls_build_frigate_media_url_with_clip_mp4(self, resolve_clip_body: str) -> None:
+    def test_passes_clip_mp4_to_the_shared_resolver(self, resolve_clip_body: str) -> None:
         """
         Expected result:
         - delegates URL construction to _buildFrigateMediaUrl(), passing 'clip.mp4'
         """
         # Assert: URL reassembly delegated, with the clip-specific trailing segment
-        assert re.search(r"_buildFrigateMediaUrl\([^)]*'clip\.mp4'", resolve_clip_body)
+        assert "'clip.mp4'" in resolve_clip_body
 
-    def test_wrapped_in_try_catch(self, resolve_clip_body: str) -> None:
+    def test_wrapped_in_try_catch(self, media_body: str) -> None:
         """
         Expected result:
         - the whole method body is guarded by try/catch (AC5: never blocks or throws)
         """
         # Assert: defensive wrapping present
-        assert "try" in resolve_clip_body
-        assert "catch" in resolve_clip_body
+        assert "try" in media_body
+        assert "catch" in media_body
 
     def test_returns_null_type_hint(self, php_cmd_source: str) -> None:
         """
@@ -495,14 +485,14 @@ class TestResolveFrigateClipUrlExists:
 class TestResolveFrigateSnapshotUrlNeverThrows:
     """The alarm-send path must never block or throw on camera/plugin absence (AC5)."""
 
-    def test_wrapped_in_try_catch(self, resolve_snapshot_body: str) -> None:
+    def test_wrapped_in_try_catch(self, media_body: str) -> None:
         """
         Expected result:
         - the whole method body is guarded by try/catch
         """
         # Assert: defensive wrapping present
-        assert "try" in resolve_snapshot_body
-        assert "catch" in resolve_snapshot_body
+        assert "try" in media_body
+        assert "catch" in media_body
 
     def test_returns_null_type_hint(self, php_cmd_source: str) -> None:
         """
@@ -652,6 +642,25 @@ function __($text, $file = '') {
     return $text;
 }
 
+class cache {
+    public static array $store = [];
+    public ?array $value = null;
+    public static function byKey($key) {
+        $c = new self();
+        $c->value = self::$store[$key] ?? null;
+        return $c;
+    }
+    public function getValue($default = null) {
+        return $this->value ?? $default;
+    }
+    public static function set($key, $value, $lifetime = 0): void {
+        self::$store[$key] = $value;
+    }
+    public static function delete($key): void {
+        unset(self::$store[$key]);
+    }
+}
+
 class FakeEqLogic {
     public array $cache;
     private array $config;
@@ -664,6 +673,9 @@ class FakeEqLogic {
     }
     public function setCache($key, $value): void {
         $this->cache[$key] = $value;
+    }
+    public function getId() {
+        return 7;
     }
     public function getConfiguration($key, $default = null) {
         return $this->config[$key] ?? $default;
@@ -691,6 +703,9 @@ class siaDC09 {
     const MEDIA_CLIP_FORMAT_KEY = 'media_clip_format';
     const MEDIA_SINGLE_TAG_KEY = 'media_single_tag';
     const MEDIA_DEFAULTS = ['media_enabled' => 1, 'media_snapshot_enabled' => 1, 'media_clip_enabled' => 1, 'media_snapshot_format' => 'V', 'media_clip_format' => 'V', 'media_single_tag' => 1];
+    public static function prefetchQueueKey(int $id, string $zone): string {
+        return 'q_' . $id . '_' . md5(mb_strtolower(trim($zone)));
+    }
     public static array $sent = [];
     public static function sendToDaemon(array $params): void {
         self::$sent[] = $params;
@@ -704,17 +719,22 @@ $config = array_merge($scenario['media_config'], ['sia_zone_mappings' => $scenar
 if (array_key_exists('template', $scenario) && $scenario['template'] !== null) {
     $config['frigate_media_url_template'] = $scenario['template'];
 }
-$eqLogic = new FakeEqLogic($scenario['cache'], $config);
+$eqLogic = new FakeEqLogic([], $config);
+$key = siaDC09::prefetchQueueKey(7, $scenario['zone']);
+if ($scenario['queue']) {
+    cache::$store[$key] = $scenario['queue'];
+}
 $cmd = new siaDC09Cmd();
 $cmd->logicalId = $scenario['cmd'] ?? 'burglarAlarm';
 $cmd->eqLogic = $eqLogic;
 $cmd->execute(['title' => $scenario['zone']]);
-echo json_encode(['sent' => siaDC09::$sent, 'logs' => log::$entries]);
+echo json_encode(['sent' => siaDC09::$sent, 'logs' => log::$entries,
+    'queue' => cache::$store[siaDC09::prefetchQueueKey(7, $scenario['zone'])] ?? []]);
 """
 
 
 def _run_execute_burglar_alarm(
-    cache: dict[str, Any],
+    cache: dict[str, Any] | list[dict[str, Any]] | None,
     template: str | None = "https://cameras.lehoux.net/",
     zone: str = "Salon",
     camera_eqlogic_id: int = 99,
@@ -725,8 +745,8 @@ def _run_execute_burglar_alarm(
     return the payload actually passed to siaDC09::sendToDaemon().
 
     Args:
-        cache: the eqLogic's initial 'sia_prefetch_cache' content (keyed by
-            camera_eqlogic_id, matching siaDC09::_handlePrefetchResult()'s write shape).
+        cache: the zone queue content: one entry, or a list of entries oldest first (the
+            shape siaDC09::_handlePrefetchResult() appends).
         template: frigate_media_url_template configuration value, or None to leave it
             unconfigured (both resolvers must then return null).
         zone: the zone label passed as the action's #zone# title.
@@ -743,7 +763,7 @@ def _run_execute_burglar_alarm(
         "zone_mappings": [
             {"zone_name": zone, "zone_number": 3, "frigate_camera_eqlogic_id": camera_eqlogic_id}
         ],
-        "cache": {"sia_prefetch_cache": {str(camera_eqlogic_id): cache} if cache else {}},
+        "queue": [cache] if isinstance(cache, dict) and cache else (cache or []),
         "template": template,
         "media_config": media_config or {},
         "cmd": cmd,
@@ -771,128 +791,100 @@ def _media_joined(out: dict[str, Any]) -> str:
     return " ".join(m["url"] for m in out["sent"][0]["media"])
 
 
-def _fresh_entry(found: bool, clip_found: bool, event_id: str = "evt-1", age_s: int = 0) -> dict[str, Any]:
-    return {
-        "found": found,
-        "clip_found": clip_found,
-        "event_id": event_id,
-        "ts": int(time.time()) - age_s,
-    }
+def _fresh_entry(event_id: str = "evt-1", age_s: int = 0) -> dict[str, Any]:
+    """One queue entry as siaDC09::_handlePrefetchResult() appends it."""
+    return {"event_id": event_id, "ts": int(time.time()) - age_s}
 
 
-class TestExecuteBurglarAlarmMediaUrlJoin:
-    """Story 14-3, AC4/AC5: execute()'s burglarAlarm case reads the cached entry once and
-    resolves both snapshot and clip URLs, joining with a single space when both resolve —
-    six cache-state combinations, matching 14-1's AC5 / 14-2's AC7 life-safety framing
-    (never blocks or throws regardless of clip-cache state)."""
 
-    def test_both_resolve_space_joined_single_string(self) -> None:
+class TestExecuteTakesOldestQueueEntry:
+    """Ticket 18.16: BA/FA/PA take the oldest usable entry of their zone's queue (and remove it);
+    snapshot and clip URLs come from that one event."""
+
+    def test_snapshot_and_clip_share_the_same_event(self) -> None:
         """
         Expected result:
-        - media_url is one string, snapshot URL then clip URL, space-separated
+        - both URLs carry the same event id (acceptance: [U] and [V] use one manual event)
+        - the queue is empty afterwards
         """
-        out = _run_execute_burglar_alarm(_fresh_entry(found=True, clip_found=True))
-        # Assert: exactly one sendToDaemon() call, with both URLs space-joined in order
+        out = _run_execute_burglar_alarm(_fresh_entry("evt-1"))
+        # Assert: same event for both media
         assert _media_joined(out) == (
             "https://cameras.lehoux.net/api/events/evt-1/snapshot.jpg "
             "https://cameras.lehoux.net/api/events/evt-1/clip.mp4"
         )
+        # Assert: entry consumed
+        assert out["queue"] == []
 
-    def test_snapshot_only_when_clip_not_found(self) -> None:
+    def test_two_trips_pair_by_order(self) -> None:
+        """
+        Matrix "Two trips, one zone": queue [e1, e2].
+
+        Expected result:
+        - the first BA uses e1 and leaves [e2]
+        """
+        out = _run_execute_burglar_alarm([_fresh_entry("e1"), _fresh_entry("e2")])
+        # Assert: oldest first
+        assert "/e1/" in _media_joined(out) and "/e2/" not in _media_joined(out)
+        # Assert: only the later entry remains
+        assert [e["event_id"] for e in out["queue"]] == ["e2"]
+
+    def test_expired_entry_pruned_and_not_used(self) -> None:
+        """
+        Matrix "Entry older than 120 s": queue [old].
+
+        Expected result:
+        - no media; the queue is empty (pruned)
+        """
+        out = _run_execute_burglar_alarm(_fresh_entry(age_s=999))
+        # Assert: nothing resolved
+        assert "media" not in out["sent"][0]
+        # Assert: expired entry pruned
+        assert out["queue"] == []
+
+    def test_expired_entry_skipped_for_the_next_valid_one(self) -> None:
         """
         Expected result:
-        - media_url carries only the snapshot URL when clip_found is false
+        - queue [old, fresh]: the fresh one is used
         """
-        out = _run_execute_burglar_alarm(_fresh_entry(found=True, clip_found=False))
-        # Assert: single URL, snapshot only
-        assert _media_joined(out) == "https://cameras.lehoux.net/api/events/evt-1/snapshot.jpg"
+        out = _run_execute_burglar_alarm([_fresh_entry("old", age_s=999), _fresh_entry("new")])
+        # Assert: expired one skipped
+        assert "/new/" in _media_joined(out)
 
-    def test_clip_only_when_snapshot_not_found(self) -> None:
+    def test_empty_queue_sends_no_media_but_the_frame(self) -> None:
         """
-        Expected result:
-        - media_url carries only the clip URL when found is false but clip_found is true
-          (an inconsistent-looking but structurally possible cache state — the resolver
-          must not assume one implies the other)
-        """
-        out = _run_execute_burglar_alarm(_fresh_entry(found=False, clip_found=True))
-        # Assert: single URL, clip only
-        assert _media_joined(out) == "https://cameras.lehoux.net/api/events/evt-1/clip.mp4"
+        Matrix "Second trip before first result arrives": queue [] at BA.
 
-    def test_neither_resolves_media_url_key_entirely_absent(self) -> None:
-        """
         Expected result:
-        - the 'media_url' key is entirely absent from the payload — never present as null
+        - no media key, exactly one frame sent (never a placeholder)
         """
-        out = _run_execute_burglar_alarm(_fresh_entry(found=False, clip_found=False))
-        # Assert: key omitted entirely, matching the unchanged 14-1/14-2 fallback contract
+        out = _run_execute_burglar_alarm([])
+        # Assert: frame still goes out
+        assert len(out["sent"]) == 1
+        # Assert: no media
         assert "media" not in out["sent"][0]
 
-    def test_stale_pre_14_3_cache_entry_missing_clip_found_key(self) -> None:
-        """
-        A pre-14-3 cache entry never had a 'clip_found' key at all — the clip resolver
-        must treat its absence the same as false (never crash on a legacy/partial shape).
-
-        Expected result:
-        - clip resolves to null (media_url carries only the snapshot URL); no crash,
-          no PHP warning-level log about an undefined key
-        """
-        legacy_entry = {"found": True, "event_id": "evt-1", "ts": int(time.time())}
-        out = _run_execute_burglar_alarm(legacy_entry)
-        # Assert: snapshot alone, clip silently absent
-        assert _media_joined(out) == "https://cameras.lehoux.net/api/events/evt-1/snapshot.jpg"
-        # Assert: no crash surfaced as a warning-level log entry
-        assert not [e for e in out["logs"] if e["level"] == "error"]
-
-    def test_expired_entry_resolves_neither(self) -> None:
+    def test_legacy_entry_shape_with_extra_fields_still_resolves(self) -> None:
         """
         Expected result:
-        - an entry older than PREFETCH_CACHE_TTL resolves to neither URL, media_url absent
+        - extra fields in an entry are ignored; only event_id and ts are read
         """
-        out = _run_execute_burglar_alarm(_fresh_entry(found=True, clip_found=True, age_s=999))
-        # Assert: both expired, key omitted entirely
-        assert "media" not in out["sent"][0]
-
-    def test_never_throws_regardless_of_cache_state(self) -> None:
-        """
-        Life-safety framing (14-1 AC5 / 14-2 AC7): execute()'s burglarAlarm case must never
-        block or throw regardless of clip-cache state — exercised across the full matrix.
-
-        Expected result:
-        - every scenario returns cleanly (php exits 0) and always sends exactly one frame
-        """
-        scenarios = [
-            _fresh_entry(found=True, clip_found=True),
-            _fresh_entry(found=True, clip_found=False),
-            _fresh_entry(found=False, clip_found=True),
-            _fresh_entry(found=False, clip_found=False),
-            {"found": True, "event_id": "evt-1", "ts": int(time.time())},  # legacy shape
-            {},  # empty/malformed entry
-        ]
-        for entry in scenarios:
-            out = _run_execute_burglar_alarm(entry)
-            # Assert: exactly one frame sent, no exception surfaced (php returncode already
-            # asserted inside _run_execute_burglar_alarm)
-            assert len(out["sent"]) == 1, f"expected exactly one frame for entry={entry!r}"
-
-    def test_entry_carrying_run_id_and_rank_resolves_unaffected(self) -> None:
-        """
-        Story 14-4 (ADR-17 Amendment 4) AC11: burglarAlarm's send path is unchanged in
-        shape — a cache entry that now also carries 'run_id' and 'rank' (written by
-        _handlePrefetchResult()'s new monotonic-replace rule) must resolve exactly the
-        same media_url as before; the extra fields are simply ignored by the resolvers.
-
-        Expected result:
-        - media_url resolves both URLs, space-joined, exactly as with a 14-3-shaped entry
-        """
-        entry = _fresh_entry(found=True, clip_found=True)
-        entry["run_id"] = "1790193160.123456"
-        entry["rank"] = 1
+        entry = _fresh_entry()
+        entry["run_id"] = "x"
         out = _run_execute_burglar_alarm(entry)
-        # Assert: unaffected by the two new fields
-        assert _media_joined(out) == (
-            "https://cameras.lehoux.net/api/events/evt-1/snapshot.jpg "
-            "https://cameras.lehoux.net/api/events/evt-1/clip.mp4"
-        )
+        # Assert: resolved
+        assert "/evt-1/snapshot.jpg" in _media_joined(out)
+
+    def test_never_throws_on_malformed_queue_entries(self) -> None:
+        """
+        Expected result:
+        - malformed entries never break the alarm: exactly one frame each time
+        """
+        for queue in ([{}], [{"ts": int(time.time())}], [{"event_id": "", "ts": int(time.time())}]):
+            out = _run_execute_burglar_alarm(queue)
+            # Assert: one frame, no media
+            assert len(out["sent"]) == 1, queue
+            assert "media" not in out["sent"][0], queue
 
 
 _SNAP = "https://cameras.lehoux.net/api/events/evt-1/snapshot.jpg"
@@ -907,7 +899,7 @@ class TestExecuteAlarmMediaSettings:
         Expected result:
         - no media keys configured: snapshot then clip, both V, one tag (today's bytes)
         """
-        out = _run_execute_burglar_alarm(_fresh_entry(found=True, clip_found=True))
+        out = _run_execute_burglar_alarm(_fresh_entry())
         payload = out["sent"][0]
         # Assert: ordered list, V/V
         assert payload["media"] == [
@@ -925,7 +917,7 @@ class TestExecuteAlarmMediaSettings:
         - U snapshot, V clip, several tags: formats follow each media, flag false
         """
         out = _run_execute_burglar_alarm(
-            _fresh_entry(found=True, clip_found=True),
+            _fresh_entry(),
             media_config={"media_snapshot_format": "U", "media_single_tag": 0},
         )
         payload = out["sent"][0]
@@ -940,7 +932,7 @@ class TestExecuteAlarmMediaSettings:
         - snapshot disabled: only the clip is listed
         """
         out = _run_execute_burglar_alarm(
-            _fresh_entry(found=True, clip_found=True), media_config={"media_snapshot_enabled": 0}
+            _fresh_entry(), media_config={"media_snapshot_enabled": 0}
         )
         # Assert: clip alone
         assert [m["url"] for m in out["sent"][0]["media"]] == [_CLIP]
@@ -951,7 +943,7 @@ class TestExecuteAlarmMediaSettings:
         - both media disabled: neither 'media' nor 'media_single_tag' in the payload
         """
         out = _run_execute_burglar_alarm(
-            _fresh_entry(found=True, clip_found=True),
+            _fresh_entry(),
             media_config={"media_snapshot_enabled": 0, "media_clip_enabled": 0},
         )
         # Assert: keys omitted entirely
@@ -964,7 +956,7 @@ class TestExecuteAlarmMediaSettings:
         - media_enabled=0 with snapshot and clip still on: no media tag at all
         """
         out = _run_execute_burglar_alarm(
-            _fresh_entry(found=True, clip_found=True), media_config={"media_enabled": 0}
+            _fresh_entry(), media_config={"media_enabled": 0}
         )
         # Assert: keys omitted entirely
         assert "media" not in out["sent"][0]
@@ -975,9 +967,9 @@ class TestExecuteAlarmMediaSettings:
         Story 17.10, expected result:
         - media_enabled=1 explicit: same list as the legacy (key absent) equipment
         """
-        legacy = _run_execute_burglar_alarm(_fresh_entry(found=True, clip_found=True))["sent"][0]
+        legacy = _run_execute_burglar_alarm(_fresh_entry())["sent"][0]
         on = _run_execute_burglar_alarm(
-            _fresh_entry(found=True, clip_found=True), media_config={"media_enabled": 1}
+            _fresh_entry(), media_config={"media_enabled": 1}
         )["sent"][0]
         # Assert: identical payload
         assert on == legacy
@@ -992,7 +984,7 @@ class TestExecuteMediaAcrossAlarmTypesAndPartialResolution:
         Expected result:
         - fireAlarm and panicAlarm payloads carry the same media list and flag as burglarAlarm
         """
-        entry = _fresh_entry(found=True, clip_found=True)
+        entry = _fresh_entry()
         cfg = {"media_snapshot_format": "U", "media_single_tag": 0}
         ref = _run_execute_burglar_alarm(entry, media_config=cfg)["sent"][0]
         for cmd in ("fireAlarm", "panicAlarm"):
@@ -1002,15 +994,3 @@ class TestExecuteMediaAcrossAlarmTypesAndPartialResolution:
             assert sent["media_single_tag"] == ref["media_single_tag"], cmd
             # Assert: the payload is for the right command
             assert sent["cmd"] == cmd
-
-    def test_clip_unresolved_formats_differ_keeps_snapshot_only(self) -> None:
-        """
-        Expected result:
-        - snapshot U, clip V, single tag true, clip unresolved: media is the lone snapshot entry
-        """
-        out = _run_execute_burglar_alarm(
-            _fresh_entry(found=True, clip_found=False),
-            media_config={"media_snapshot_format": "U", "media_clip_format": "V", "media_single_tag": 1},
-        )
-        # Assert: only the snapshot, in U
-        assert out["sent"][0]["media"] == [{"format": "U", "url": _SNAP}]

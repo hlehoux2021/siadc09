@@ -159,7 +159,7 @@ Si une zone est reliée à une caméra Frigate, l'alarme d'intrusion peut être 
 - **Une copie déposée sur un serveur FTP/FTPS** : le plugin dépose le média sur votre serveur, et le message d'alarme ne contient pas d'adresse. Les réglages, le test, le certificat, le nom des fichiers et la rafale de photos sont décrits dans la page [Dépôt FTP/FTPS](media-ftps.md).
 Pour bien régler Frigate (exposition à la centrale, enregistrements, objets suivis), lisez les [conseils Frigate](frigate.md).
 
-Fonctionnement : dès que le capteur déclenche, siaDC09 demande à Frigate un enregistrement forcé de 30 s, puis cherche pendant quelques secondes le meilleur événement récent de la caméra (une personne de préférence). Quand l'alarme part, la meilleure photo/vidéo trouvée est jointe (si la case de levée de doute est cochée). **Si rien n'est trouvé, l'alarme part quand même, sans média** — la photo ne retarde ni ne bloque jamais une alarme.
+Fonctionnement : dès que le capteur déclenche, siaDC09 crée dans Frigate un événement manuel de 20 s sur la caméra de la zone (seule source des images, sans recherche). Quand l'alarme part, la photo/vidéo de cet événement est jointe (si la case de levée de doute est cochée). **Si rien n'est trouvé, l'alarme part quand même, sans média** — la photo ne retarde ni ne bloque jamais une alarme.
 
 ## Comprendre les indicateurs d'état
 

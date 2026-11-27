@@ -28,12 +28,6 @@ class siaDC09Cmd extends cmd {
     /** Epic 18 (18.2): equipment keys of the FTPS media transport (own copies: the PHP test harnesses stub siaDC09). */
     private const MEDIA_TRANSPORT_KEY = 'media_transport';
 
-    // ADR-17 Amendment 4 (Story 14-4): the placeholder rank written at prefetchEvent time,
-    // before the daemon has reported anything back — mirrors
-    // resources/siadc09d/frigate_prefetch.py's RANK_NONE (worse than any real rank, so the
-    // first genuine callback of the run always replaces it per _prefetchResultShouldReplace()).
-    private const PREFETCH_RANK_NONE = 4;
-
     private const OPEN_ALARMS_SIA_CODES = [
         'burglarAlarm' => 'BA',
         'fireAlarm'    => 'FA',
@@ -83,29 +77,12 @@ class siaDC09Cmd extends cmd {
                     break;
                 }
                 log::add('siaDC09', 'debug', 'prefetchEvent: resolved target=' . json_encode($target));
-                // ADR-17 Amendment 4 (Story 14-4, R2): run_id is generated and owned here,
-                // by the process that owns the cache — no clock-sync question with the
-                // daemon. The placeholder is written BEFORE sendToDaemon(), so a create
-                // call that fails on the daemon side (Frigate refused/unreachable, no
-                // callback ever sent for this run) still can't leave a stale hit from an
-                // earlier, unrelated trigger sitting in the cache.
-                // Code review (2026-09-27): a bare (string) microtime(true) is truncated
-                // by PHP's `precision` ini (default 14 significant figures) to roughly
-                // 0.1ms resolution, not true microsecond resolution — two triggers close
-                // enough together (e.g. two zones mapped to the same camera) could collide
-                // on an identical run_id. sprintf('%.6f', ...) forces full microsecond
-                // digits regardless of `precision`, and the random suffix guarantees
-                // uniqueness even within the same microsecond; (float) casts of the result
-                // still parse only the leading numeric part, so the run_id/rank ordering
-                // rule in siaDC09::_prefetchResultShouldReplace() is unaffected.
-                $runId = sprintf('%.6f', microtime(true)) . '-' . bin2hex(random_bytes(3));
-                $this->_writePrefetchPlaceholder((int) $target['camera_eqlogic_id'], $runId);
                 siaDC09::sendToDaemon([
                     'cmd'               => 'prefetchEvent',
                     'camera_eqlogic_id' => $target['camera_eqlogic_id'],
                     'camera_name'       => $target['camera_name'],
                     'frigate_host'      => $target['frigate_host'],
-                    'run_id'            => $runId,
+                    'zone'              => (string) ($zoneEntry['zone_name'] ?? $zone),
                 ]);
                 break;
 
@@ -126,11 +103,9 @@ class siaDC09Cmd extends cmd {
                 // alarm fired. Key is omitted entirely (not set to null) when unavailable, so a
                 // missing camera/plugin never changes the payload shape sent to the daemon.
                 $zoneEntry = $this->_findZoneEntry($zone, $this->_getZoneMapping()) ?? [];
-                // Single shared cache read passed to both resolvers (code review 2026-09-26):
-                // closes a TOCTOU where two independent getCache() reads could straddle a
-                // concurrent _handlePrefetchResult() callback and join a snapshot URL from one
-                // event with a clip URL from a different, later one.
-                $cacheEntry = $this->_readPrefetchCacheEntry($zoneEntry);
+                // Ticket 18.16: the oldest queued event of this zone is taken (and removed) once;
+                // snapshot, clip and FTPS upload all use that same event.
+                $cacheEntry = $this->_takePrefetchEntry($zoneEntry);
                 // Story 17.7: only the media enabled on the equipment are resolved; snapshot
                 // before clip. The daemon groups them into [U..]/[V..] tags. Both off or none
                 // resolved: no 'media' key at all (same omit-not-null contract as 14-1..14-3).
@@ -187,6 +162,8 @@ class siaDC09Cmd extends cmd {
                 // Story 13.1 — wired on the alarm plugin's `release` ("Désactivation OK").
                 // BC/OP address by user number, never by zone (DC-03 p.4) — ADR-18.
                 $userNumber = $this->_resolveSiaUserNumber();
+                // Ticket 18.16: only disarm empties the prefetch queues; uploads in progress go on.
+                $this->_clearPrefetchQueues();
                 if ($this->_hasOpenAlarm('BA')) {
                     siaDC09::sendToDaemon(['cmd' => 'disarm', 'user_number' => $userNumber, 'sia_code' => 'BC']);
                     siaDC09::sendToDaemon(['cmd' => 'disarm', 'user_number' => $userNumber, 'sia_code' => 'OP']);
@@ -254,7 +231,7 @@ class siaDC09Cmd extends cmd {
         }
         $recent = is_array($cacheEntry)
             && time() - (int) ($cacheEntry['ts'] ?? 0) <= self::PREFETCH_CACHE_TTL;
-        $eventId = $recent && !empty($cacheEntry['found']) ? ($cacheEntry['event_id'] ?? null) : null;
+        $eventId = $recent ? ($cacheEntry['event_id'] ?? null) : null;
         $eventId = is_string($eventId) ? $eventId : '';
         if ($eventId === '') {
             log::add('siaDC09', 'warning', 'FTPS : aucun évènement Frigate récent — pas d\'envoi de photo ni de vidéo');
@@ -479,220 +456,94 @@ class siaDC09Cmd extends cmd {
     }
 
     /**
-     * Single read of `sia_prefetch_cache`, keyed by the zone's mapped camera eqLogic id —
-     * shared by execute() between _resolveFrigateSnapshotUrl() and _resolveFrigateClipUrl()
-     * (code review 2026-09-26) so both see the exact same entry, closing a TOCTOU where two
-     * independent reads could straddle a concurrent _handlePrefetchResult() callback. Returns
-     * the raw entry array (still subject to each resolver's own found/clip_found/TTL/event_id
-     * checks), or null if unavailable for any reason. Never throws.
+     * Ticket 18.16: takes the oldest usable entry of the zone's prefetch queue and removes it
+     * (the queue is one Jeedom cache key per equipment and zone, see siaDC09::prefetchQueueKey()).
+     * Entries older than `PREFETCH_CACHE_TTL` are pruned, not used. Called once per BA/FA/PA
+     * by execute(), the entry is then shared by the snapshot, clip and FTPS resolvers.
+     * Returns `['event_id' => ..., 'ts' => ...]`, or null when the queue holds nothing usable.
+     * Never throws.
      */
-    private function _readPrefetchCacheEntry(array $zoneEntry): ?array {
+    private function _takePrefetchEntry(array $zoneEntry): ?array {
         try {
-            $eqLogicId = $zoneEntry['frigate_camera_eqlogic_id'] ?? null;
-            if (empty($eqLogicId)) {
-                return null;
-            }
             $eqLogic = $this->getEqLogic();
-            if ($eqLogic === null) {
+            $zoneName = trim((string) ($zoneEntry['zone_name'] ?? ''));
+            if ($eqLogic === null || $zoneName === '') {
                 return null;
             }
-            $raw = $eqLogic->getCache('sia_prefetch_cache', []);
-            $cache = is_string($raw) ? json_decode($raw, true) : $raw;
-            if (!is_array($cache)) {
-                return null;
+            $key = siaDC09::prefetchQueueKey((int) $eqLogic->getId(), $zoneName);
+            $queue = cache::byKey($key)->getValue([]);
+            $queue = is_array($queue) ? $queue : [];
+            $now = time();
+            $queue = array_values(array_filter(
+                $queue,
+                fn($e) => is_array($e) && $now - (int) ($e['ts'] ?? 0) <= self::PREFETCH_CACHE_TTL
+            ));
+            $entry = $queue[0] ?? null;
+            $queue = array_slice($queue, 1);
+            if ($queue === []) {
+                cache::delete($key);
+            } else {
+                cache::set($key, $queue, self::PREFETCH_CACHE_TTL);
             }
-            $entry = $cache[(int) $eqLogicId] ?? null;
             return is_array($entry) ? $entry : null;
         } catch (\Throwable $e) {
-            log::add('siaDC09', 'warning', 'Lecture du cache de prefetch Frigate échouée : ' . $e->getMessage());
+            log::add('siaDC09', 'warning', 'Lecture de la file de prefetch Frigate échouée : ' . $e->getMessage());
             return null;
         }
     }
 
-    /**
-     * ADR-17 Amendment 4 (Story 14-4, R2): writes a rank-PREFETCH_RANK_NONE placeholder
-     * entry for `$cameraEqLogicId`, tagged with the new run's `$runId`, BEFORE
-     * sendToDaemon() is called. Without this, a create call that fails on the daemon side
-     * (Frigate refused/unreachable — no callback ever sent for this run) would leave
-     * whatever entry an earlier, unrelated trigger on the same camera left behind sitting
-     * in the cache indefinitely, which is exactly the "stale/not this alarm's" case
-     * Amendment 4 still calls wrong. Once this placeholder is in place, the very first
-     * genuine `prefetch_result` callback of this run always replaces it — its `run_id` is
-     * numerically greater than any prior stored one (`_prefetchResultShouldReplace()`).
-     * Same read-modify-write shape and never-throws contract as `_handlePrefetchResult()`.
-     * A failed write here never blocks `sendToDaemon()`.
-     */
-    private function _writePrefetchPlaceholder(int $cameraEqLogicId, string $runId): void {
+    /** Ticket 18.16: empties the prefetch queue of every zone of the equipment (disarm). Never throws. */
+    private function _clearPrefetchQueues(): void {
         try {
             $eqLogic = $this->getEqLogic();
             if ($eqLogic === null) {
                 return;
             }
-            $raw = $eqLogic->getCache('sia_prefetch_cache', []);
-            $cache = is_string($raw) ? json_decode($raw, true) : $raw;
-            if (!is_array($cache)) {
-                $cache = [];
+            foreach ($this->_getZoneMapping() as $entry) {
+                $zoneName = is_array($entry) ? trim((string) ($entry['zone_name'] ?? '')) : '';
+                if ($zoneName !== '') {
+                    cache::delete(siaDC09::prefetchQueueKey((int) $eqLogic->getId(), $zoneName));
+                }
             }
-            $cache[$cameraEqLogicId] = [
-                'found'      => false,
-                'event_id'   => null,
-                'clip_found' => false,
-                'rank'       => self::PREFETCH_RANK_NONE,
-                'run_id'     => $runId,
-                'ts'         => time(),
-            ];
-            $eqLogic->setCache('sia_prefetch_cache', $cache);
         } catch (\Throwable $e) {
-            log::add('siaDC09', 'warning', 'Écriture du placeholder de cache prefetch Frigate échouée : '
-                . $e->getMessage());
+            log::add('siaDC09', 'warning', 'Vidage des files de prefetch Frigate échoué : ' . $e->getMessage());
         }
     }
 
     /**
-     * ADR-17 Amendment 3 (Option D): reads the daemon's Frigate REST prefetch outcome from the
-     * Jeedom-side cache (`sia_prefetch_cache`, written by `siaDC09::_handlePrefetchResult()` in
-     * response to the immediate-action `prefetchEvent` trigger) — a synchronous, local,
-     * non-blocking read, same latency class as the `execCmd()` reads it replaces. Returns null
-     * unless the cache holds a confirmed, non-expired hit for this zone's mapped camera: no
-     * entry (prefetchEvent never fired, or hasn't reported back yet), an explicit miss, or an
-     * entry older than `PREFETCH_CACHE_TTL` all resolve to null — the same two-outcome contract
-     * as before (AC6: no third fallback tier). Never reads `info_detect_person`, `info_id`,
-     * `info_label`, or `info_url_snapshot` again for this decision (superseded by Amendment 3).
-     * Never throws. Accepts an optional pre-read `$cacheEntry` (execute()'s single shared read)
-     * to avoid a second independent cache read for the same zone/camera.
+     * Snapshot URL of the event taken from the zone's queue (`$cacheEntry`), or null when there
+     * is none, it is expired, or the URL template is not configured. Never throws.
      */
     private function _resolveFrigateSnapshotUrl(array $zoneEntry, ?array $cacheEntry = null): ?string {
-        try {
-            $eqLogicId = $zoneEntry['frigate_camera_eqlogic_id'] ?? null;
-            if (empty($eqLogicId)) {
-                log::add('siaDC09', 'debug',
-                    '_resolveFrigateSnapshotUrl: frigate_camera_eqlogic_id absent de zoneEntry');
-                return null;
-            }
-            $eqLogic = $this->getEqLogic();
-            if ($eqLogic === null) {
-                log::add('siaDC09', 'debug', '_resolveFrigateSnapshotUrl: getEqLogic() a retourné null');
-                return null;
-            }
-            // $cacheEntry, when provided by the caller (execute()'s single shared read — code
-            // review 2026-09-26, closes a TOCTOU between this and _resolveFrigateClipUrl()'s
-            // own read), is used as-is; otherwise this method reads the cache itself, same as
-            // before (standalone/test callers).
-            if ($cacheEntry !== null) {
-                $entry = $cacheEntry;
-            } else {
-                $raw = $eqLogic->getCache('sia_prefetch_cache', []);
-                log::add('siaDC09', 'debug', '_resolveFrigateSnapshotUrl: getCache(sia_prefetch_cache) brut='
-                    . json_encode($raw));
-                $cache = is_string($raw) ? json_decode($raw, true) : $raw;
-                if (!is_array($cache)) {
-                    log::add('siaDC09', 'debug', '_resolveFrigateSnapshotUrl: cache décodé non-array');
-                    return null;
-                }
-                $entry = $cache[(int) $eqLogicId] ?? null;
-            }
-            log::add('siaDC09', 'debug', "_resolveFrigateSnapshotUrl: eqLogicId=$eqLogicId entry="
-                . json_encode($entry));
-            if (!is_array($entry) || empty($entry['found'])) {
-                log::add('siaDC09', 'debug',
-                    "_resolveFrigateSnapshotUrl: pas d'entrée trouvée ou found=false pour eqLogicId=$eqLogicId");
-                return null;
-            }
-            $age = time() - (int) ($entry['ts'] ?? 0);
-            if ($age > self::PREFETCH_CACHE_TTL) {
-                log::add('siaDC09', 'debug',
-                    "_resolveFrigateSnapshotUrl: entrée expirée (age={$age}s > " . self::PREFETCH_CACHE_TTL . 's)');
-                return null;
-            }
-            $eventId = $entry['event_id'] ?? null;
-            if (!is_string($eventId) || $eventId === '') {
-                log::add('siaDC09', 'debug', '_resolveFrigateSnapshotUrl: event_id absent ou vide dans l\'entrée');
-                return null;
-            }
-            $template = $eqLogic->getConfiguration('frigate_media_url_template', '');
-            if (!is_string($template) || $template === '') {
-                log::add('siaDC09', 'debug',
-                    '_resolveFrigateSnapshotUrl: frigate_media_url_template non configuré');
-                return null;
-            }
-            $mediaUrl = self::_buildFrigateMediaUrl($template, $eventId);
-            log::add('siaDC09', 'debug', '_resolveFrigateSnapshotUrl: résolu media_url=' . json_encode($mediaUrl));
-            return $mediaUrl;
-        } catch (\Throwable $e) {
-            log::add('siaDC09', 'warning', 'Résolution du snapshot Frigate échouée : ' . $e->getMessage());
-            return null;
-        }
+        return $this->_resolveFrigateMediaUrl($cacheEntry, 'snapshot.jpg');
     }
 
-    /**
-     * Story 14-3 sibling of _resolveFrigateSnapshotUrl(): same cache entry, same TTL/expiry
-     * rule, same template-configured check — gates on the cache entry's 'clip_found' key
-     * instead of 'found', and appends 'clip.mp4' instead of 'snapshot.jpg'. There is no
-     * independent clip TTL: both outcomes are written by the same single prefetch_result
-     * callback at the same moment (siaDC09::_handlePrefetchResult()), so they share one 'ts'.
-     * A cache entry with 'clip_found' absent entirely (a stale pre-14-3 entry, or a
-     * partially-written one) resolves to null via the same !empty() defensive read as
-     * 'found' — never a crash. Never throws.
-     */
+    /** Clip URL of the same event as the snapshot (`[U]` and `[V]` share one event id). Never throws. */
     private function _resolveFrigateClipUrl(array $zoneEntry, ?array $cacheEntry = null): ?string {
+        return $this->_resolveFrigateMediaUrl($cacheEntry, 'clip.mp4');
+    }
+
+    private function _resolveFrigateMediaUrl(?array $entry, string $mediaFile): ?string {
         try {
-            $eqLogicId = $zoneEntry['frigate_camera_eqlogic_id'] ?? null;
-            if (empty($eqLogicId)) {
-                log::add('siaDC09', 'debug',
-                    '_resolveFrigateClipUrl: frigate_camera_eqlogic_id absent de zoneEntry');
-                return null;
-            }
             $eqLogic = $this->getEqLogic();
-            if ($eqLogic === null) {
-                log::add('siaDC09', 'debug', '_resolveFrigateClipUrl: getEqLogic() a retourné null');
+            if ($eqLogic === null || !is_array($entry)) {
                 return null;
             }
-            // $cacheEntry, when provided by the caller (execute()'s single shared read — code
-            // review 2026-09-26, closes a TOCTOU between this and _resolveFrigateSnapshotUrl()'s
-            // own read), is used as-is; otherwise this method reads the cache itself, same as
-            // before (standalone/test callers).
-            if ($cacheEntry !== null) {
-                $entry = $cacheEntry;
-            } else {
-                $raw = $eqLogic->getCache('sia_prefetch_cache', []);
-                log::add('siaDC09', 'debug', '_resolveFrigateClipUrl: getCache(sia_prefetch_cache) brut='
-                    . json_encode($raw));
-                $cache = is_string($raw) ? json_decode($raw, true) : $raw;
-                if (!is_array($cache)) {
-                    log::add('siaDC09', 'debug', '_resolveFrigateClipUrl: cache décodé non-array');
-                    return null;
-                }
-                $entry = $cache[(int) $eqLogicId] ?? null;
-            }
-            log::add('siaDC09', 'debug', "_resolveFrigateClipUrl: eqLogicId=$eqLogicId entry="
-                . json_encode($entry));
-            if (!is_array($entry) || empty($entry['clip_found'])) {
-                log::add('siaDC09', 'debug',
-                    "_resolveFrigateClipUrl: pas d'entrée trouvée ou clip_found=false pour eqLogicId=$eqLogicId");
-                return null;
-            }
-            $age = time() - (int) ($entry['ts'] ?? 0);
-            if ($age > self::PREFETCH_CACHE_TTL) {
-                log::add('siaDC09', 'debug',
-                    "_resolveFrigateClipUrl: entrée expirée (age={$age}s > " . self::PREFETCH_CACHE_TTL . 's)');
+            if (time() - (int) ($entry['ts'] ?? 0) > self::PREFETCH_CACHE_TTL) {
                 return null;
             }
             $eventId = $entry['event_id'] ?? null;
             if (!is_string($eventId) || $eventId === '') {
-                log::add('siaDC09', 'debug', '_resolveFrigateClipUrl: event_id absent ou vide dans l\'entrée');
                 return null;
             }
             $template = $eqLogic->getConfiguration('frigate_media_url_template', '');
             if (!is_string($template) || $template === '') {
-                log::add('siaDC09', 'debug',
-                    '_resolveFrigateClipUrl: frigate_media_url_template non configuré');
+                log::add('siaDC09', 'debug', '_resolveFrigateMediaUrl: frigate_media_url_template non configuré');
                 return null;
             }
-            $mediaUrl = self::_buildFrigateMediaUrl($template, $eventId, 'clip.mp4');
-            log::add('siaDC09', 'debug', '_resolveFrigateClipUrl: résolu media_url=' . json_encode($mediaUrl));
-            return $mediaUrl;
+            return self::_buildFrigateMediaUrl($template, $eventId, $mediaFile);
         } catch (\Throwable $e) {
-            log::add('siaDC09', 'warning', 'Résolution du clip Frigate échouée : ' . $e->getMessage());
+            log::add('siaDC09', 'warning', 'Résolution du média Frigate échouée : ' . $e->getMessage());
             return null;
         }
     }
@@ -707,7 +558,7 @@ class siaDC09Cmd extends cmd {
      * stranded before the inserted path by naive string concatenation.
      *
      * @param string $template e.g. "https://<user>:<pass>@host/" or "https://host/?accesstoken=<token>"
-     * @param string $eventId Frigate event id, read from the sia_prefetch_cache entry (see
+     * @param string $eventId Frigate event id, taken from the zone queue (see
      *                        _resolveFrigateSnapshotUrl())
      * @param string $mediaFile Trailing path segment appended after the event id — defaults
      *                        to 'snapshot.jpg' so every pre-14-3 caller's behavior is unchanged;

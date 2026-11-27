@@ -1488,9 +1488,33 @@ The EVENT payload carries `media` (ordered list of `{format: "U"|"V", url}`) and
 
 **TLDR:** at the BA alarm (nothing at the prefetch, nothing held between the two, no timer) the daemon reads the Frigate event (`GET /api/events/<id>`: camera, `start_time`), cuts 30 frames from its recordings (`GET /api/<camera>/recordings/<ts>/snapshot.jpg`, `ts = start_time + n` (1 per second for 30 s), n = 0..29) and uploads them over one connection as `..._<start_time epoch>_0001.jpg` to `..._0030.jpg`. The event snapshot is not sent with a series. No frame obtained: the single event snapshot of 18.13 is sent alone (alarm epoch) with one WARNING. Frigate facts: `internal-docs/ftps-test-server.md` § Photo series source.
 
-- PHP: `prefetchEvent` carries no `burst` flag; the BA `ftps_upload` carries `frigate_host` and `event_id` only (no `run_id`). `_resolveFtpsUpload` returns null with one warning when there is no event id.
+- PHP: `prefetchEvent` carries no `burst` flag; the BA `ftps_upload` carries `frigate_host` and `event_id` only (no `run_id`; see 18.16 for the event source). `_resolveFtpsUpload` returns null with one warning when there is no event id.
 - `frigate_prefetch.fetch_event_info()`, `fetch_recording_frame()`, `fetch_event_frames()` (`SERIES_COUNT = 30`, `SERIES_FPS = 1`, `SERIES_DURATION_S = 30`, fixed, never a setting). A refused frame is asked again once at `ts + SERIES_RETRY_OFFSET_S` (0.2 s), then skipped (one DEBUG line per refusal); the series stops after `SERIES_MAX_CONSECUTIVE_FAILURES` (3) consecutive frames that failed twice. Image numbers are consecutive over the frames obtained. Nothing is written to disk.
 - `daemon._run_ftps_upload` calls `fetch_event_frames` when the photo is wanted, then `_upload_series` (`ftps_upload.upload_many()`, one login, STOR in order); the file epoch is the event `start_time`. The clip keeps the alarm-handling epoch (18.13); series and clip are independent.
 - A failure is one ERROR + notification naming the count (« 3 photos sur 30 envoyées — step upload: ... », `FtpsUploadError.sent`), no retry. Deadline: `FTPS_UPLOAD_DEADLINE_S + FTPS_SERIES_PER_FILE_S` per extra file.
 - A cancelled alarm (no BA) fetches and uploads nothing. Not checked on a real Frigate by this build: the retry at +0.2 s recovering a refused frame (see Design Notes of the plan; probe `scripts/frigate_recordings_snapshot_probe.py`).
 
+
+## Ticket 18.16 - Manual alarm event as the single media source
+
+**TLDR:** the prefetch creates one manual `alarm` event (20 s) and sends one `prefetch_result`; PHP queues the event id per zone; BA/FA/PA take the oldest. No search, no rank, no `run_id`, no placeholder, no `clip_found`. ADR-17 Amendment 5 supersedes Amendment 4.
+
+```mermaid
+sequenceDiagram
+    participant PHP as "PHP (prefetch cmd)"
+    participant D as "Daemon"
+    participant F as "Frigate"
+    PHP->>D: "prefetchEvent {camera, zone}"
+    D->>F: "POST /api/events/camera/alarm/create (20 s)"
+    F-->>D: "event_id"
+    D->>PHP: "prefetch_result {zone, found, event_id}"
+    PHP->>PHP: "append {event_id, ts} to the zone queue"
+    PHP->>D: "BA: ftps_upload {event_id, frigate_host}"
+    D->>F: "GET event, 30 recording frames"
+```
+
+- Daemon: `frigate_prefetch.prefetch_alarm_media()` does one create (`PrefetchResult(found, event_id, created_at)`); `daemon._run_prefetch` sends the callback and keeps `{event_id: created_at}` in `_event_created_at` (bounded by `PRECAPTURE_MEMORY_MAX = 32`). `_run_ftps_upload` pops it and passes it to `fetch_event_frames`, which calls `_warn_if_precapture_off`: WARNING unless `start_time` is `PRECAPTURE_EXPECTED_S` (10 s) +/- `PRECAPTURE_TOLERANCE_S` (1 s) before the creation epoch (local clock at the create response).
+- PHP: `siaDC09::prefetchQueueKey(int, string)`; `_handlePrefetchResult` appends `{event_id, ts}` and prunes entries older than `PREFETCH_CACHE_TTL` (120 s). `siaDC09Cmd::_takePrefetchEntry` removes and returns the oldest valid entry; `_clearPrefetchQueues` runs in `disarm` only. `_resolveFrigateMediaUrl` is shared by the snapshot and clip resolvers. The `prefetchEvent` payload carries `zone`; the daemon rejects a message without it.
+- Matrix: two zones on one camera stay isolated (one key per zone); two trips in one zone are paired in arrival order (the race of an alarm taking the other trip's event is accepted); a refused create queues nothing and the alarm leaves without media; an upload in progress is unaffected by `disarm` (it already holds its event id).
+- Tests: `tests/level1/test_prefetch_queue.py` runs the real PHP classes (append, prune, zones, BA take, disarm); the daemon side is in `tests/level1/test_frigate_prefetch.py` and `tests/level2/test_frigate_prefetch_dispatch.py`.
+- Checked by hand on test-frigate (user, 2026-11-27): two triggers on one zone 30 s apart gave two distinct events (`1795785444.78...`, `1795785474.92...`) and two BA, each 30 s after its event. Not covered: two triggers less than 20 s apart (Q10 overlap), the `start_time` of an event against its creation (pre-capture 10 s), and the label and duration of the events. Covered by the automatic tests only.

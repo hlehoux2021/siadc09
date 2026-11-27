@@ -100,7 +100,7 @@ def _fetch(get_bytes: Any, row: Any = _ROW) -> Any:
         return asyncio.run(frigate_prefetch.fetch_event_frames(_HOST, "evt"))
 
 
-def test_full_series_is_thirty_frames_three_per_second_from_start_time() -> None:
+def test_full_series_is_thirty_frames_one_per_second_from_start_time() -> None:
     """
     Full series: Frigate serves every frame.
 
@@ -209,9 +209,7 @@ $cmd->eqLogic = $eq;
 $cmd->logicalId = 'prefetchEvent';
 $cmd->execute(['title' => 'Salon']);
 if ($scenario['result'] !== null) {
-    $cache = $eq->getCache('sia_prefetch_cache', []);
-    $cache[42] = array_merge($cache[42], $scenario['result']);
-    $eq->setCache('sia_prefetch_cache', $cache);
+    cache::set(siaDC09::prefetchQueueKey(7, 'Salon'), [$scenario['result']]);
 }
 $cmd->logicalId = 'burglarAlarm';
 $cmd->execute(['title' => 'Salon']);
@@ -244,7 +242,7 @@ def test_prefetch_payload_has_no_burst_flag_and_ba_payload_no_run_id() -> None:
     Expected result:
     - prefetchEvent carries no burst flag; ftps_upload has host and event id, no run_id
     """
-    out = _run(_FTPS, {"found": True, "event_id": "evt-1", "rank": 1, "ts": int(time.time())})
+    out = _run(_FTPS, {"event_id": "evt-1", "ts": int(time.time())})
     prefetch, alarm = out["sent"]
     # Assert: no burst flag
     assert "burst" not in prefetch
@@ -256,7 +254,7 @@ def test_prefetch_payload_has_no_burst_flag_and_ba_payload_no_run_id() -> None:
 @pytest.mark.skipif(shutil.which("php") is None, reason="php CLI not installed")
 def test_ba_payload_without_event_has_no_upload_and_one_warning() -> None:
     """
-    No Frigate event (only the placeholder of the run is cached).
+    No Frigate event (the queue is empty).
 
     Expected result:
     - no ftps_upload in the BA payload; one PHP warning
@@ -276,7 +274,7 @@ def test_ba_payload_after_ttl_has_no_upload() -> None:
     Expected result:
     - no ftps_upload in the BA payload
     """
-    out = _run(_FTPS, {"found": True, "event_id": "evt-1", "ts": int(time.time()) - 3600})
+    out = _run(_FTPS, {"event_id": "evt-1", "ts": int(time.time()) - 3600})
     # Assert: nothing to upload
     assert "ftps_upload" not in out["sent"][1]
 

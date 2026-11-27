@@ -88,17 +88,8 @@ class siaDC09 extends eqLogic {
     const NOTIFY_INTERNAL_MESSAGE = 'message';
     const NOTIFY_INTERNAL_SCENARIO = 'scenario';
 
-    /**
-     * ADR-17 Amendment 4 (Story 14-4): the "nothing found" rank a prefetch_result
-     * callback's 'rank' field defaults to when absent (a pre-14-4 payload shape, or a
-     * malformed one) — mirrors resources/siadc09d/frigate_prefetch.py's RANK_NONE.
-     */
-    private const PREFETCH_RANK_NONE = 4;
-
-    // Best possible rank (a confirmed person event) — the lower clamp bound for an
-    // incoming 'rank' field (code review 2026-09-27: a non-numeric rank casts to 0 via
-    // (int), which would otherwise always win the replace check regardless of priority).
-    private const PREFETCH_RANK_PERSON = 1;
+    /** Ticket 18.16: seconds a queued prefetch event stays usable (a trigger delay is 30-60 s). */
+    const PREFETCH_CACHE_TTL = 120;
 
     private static function getPython3(): string {
         if (method_exists('system', 'getCmdPython3')) {
@@ -1088,95 +1079,66 @@ class siaDC09 extends eqLogic {
     }
 
     /**
-     * ADR-17 Amendment 3 (Option D), extended by Amendment 4 (Story 14-4): stores the
-     * daemon's Frigate REST prefetch outcome into a per-camera cache entry, keyed by
-     * camera_eqlogic_id, that burglarAlarm's execute() reads synchronously and locally
-     * (siaDC09Cmd::_resolveFrigateSnapshotUrl()/_resolveFrigateClipUrl()). Replaces the
-     * existing entry only per _prefetchResultShouldReplace()'s run_id/rank monotonic rule
-     * — never merges with a previous entry (still a fresh array literal), but no longer
-     * unconditionally overwrites on every message (superseded 14-2 AC5: a stale hit is
-     * now cleared by the placeholder entry siaDC09Cmd::execute()'s prefetchEvent case
-     * writes before triggering the run, not by "every callback always wins").
+     * Ticket 18.16: Jeedom cache key of the prefetch queue of one zone of one alarm
+     * equipment. One key per (equipment, zone): two zones never share or overwrite a queue.
+     * The zone part is the md5 of the normalized label (lower-cased, trimmed), so any label
+     * is a safe key and it matches siaDC09Cmd::_findZoneEntry().
+     */
+    public static function prefetchQueueKey(int $eqLogicId, string $zoneName): string {
+        return 'siaDC09_prefetch_' . $eqLogicId . '_' . md5(mb_strtolower(trim($zoneName)));
+    }
+
+    /**
+     * Ticket 18.16: appends the manual `alarm` event of a trip to the queue of its zone,
+     * pruning expired entries first. A refused create (found=0), a result without zone or a
+     * zone unknown to the equipment queues nothing. Never throws.
      */
     private static function _handlePrefetchResult($eqLogic, array $data): void {
         try {
             log::add(__CLASS__, 'debug', '_handlePrefetchResult: reçu ' . json_encode($data));
-            $cameraEqLogicId = $data['camera_eqlogic_id'] ?? null;
-            if ($cameraEqLogicId === null) {
-                log::add(__CLASS__, 'warning', '_handlePrefetchResult: camera_eqlogic_id absent — message ignoré');
+            $zone = trim((string) ($data['zone'] ?? ''));
+            if ($zone === '') {
+                log::add(__CLASS__, 'warning', '_handlePrefetchResult: zone absente — résultat ignoré');
                 return;
             }
-            $camKey = (int) $cameraEqLogicId;
-
-            $raw = $eqLogic->getCache('sia_prefetch_cache', []);
-            $cache = is_string($raw) ? json_decode($raw, true) : $raw;
-            if (!is_array($cache)) {
-                $cache = [];
-            }
-
-            $incomingRunId = (string) ($data['run_id'] ?? '');
-            // Clamped to the valid [PREFETCH_RANK_PERSON, PREFETCH_RANK_NONE] range (code
-            // review 2026-09-27): a malformed, non-numeric 'rank' would otherwise cast to 0
-            // via (int), beating every real rank and always winning the replace check below.
-            $incomingRank = max(
-                self::PREFETCH_RANK_PERSON,
-                min(self::PREFETCH_RANK_NONE, (int) ($data['rank'] ?? self::PREFETCH_RANK_NONE))
-            );
-            $incomingClipFound = !empty($data['clip_found']);
-
-            $existing = $cache[$camKey] ?? null;
-            if (is_array($existing)
-                && !self::_prefetchResultShouldReplace($existing, $incomingRunId, $incomingRank, $incomingClipFound)
-            ) {
-                log::add(__CLASS__, 'debug', '_handlePrefetchResult: résultat ignoré (ni plus récent, ni meilleur) '
-                    . 'pour eqLogicId=' . $camKey . ' -> ' . json_encode($data));
+            if (!self::_zoneIsMapped($eqLogic, $zone)) {
+                log::add(__CLASS__, 'warning', '_handlePrefetchResult: zone inconnue "' . $zone . '" — résultat ignoré');
                 return;
             }
-
-            $cache[$camKey] = [
-                'found'      => !empty($data['found']),
-                'event_id'   => $data['event_id'] ?? null,
-                'clip_found' => !empty($data['clip_found']),
-                'rank'       => $incomingRank,
-                'run_id'     => $incomingRunId,
-                'ts'         => time(),
-            ];
-            log::add(__CLASS__, 'debug', '_handlePrefetchResult: sia_prefetch_cache mis à jour pour eqLogicId='
-                . $camKey . ' -> ' . json_encode($cache[$camKey]));
-
-            $eqLogic->setCache('sia_prefetch_cache', $cache);
+            $eventId = $data['event_id'] ?? '';
+            if (empty($data['found']) || !is_string($eventId) || $eventId === '') {
+                log::add(__CLASS__, 'debug', '_handlePrefetchResult: aucun évènement créé pour la zone "' . $zone . '"');
+                return;
+            }
+            $key = self::prefetchQueueKey((int) $eqLogic->getId(), $zone);
+            $queue = cache::byKey($key)->getValue([]);
+            $queue = is_array($queue) ? $queue : [];
+            $now = time();
+            $queue = array_values(array_filter(
+                $queue,
+                fn($e) => is_array($e) && $now - (int) ($e['ts'] ?? 0) <= self::PREFETCH_CACHE_TTL
+            ));
+            $queue[] = ['event_id' => $eventId, 'ts' => $now];
+            cache::set($key, $queue, self::PREFETCH_CACHE_TTL);
+            log::add(__CLASS__, 'debug', '_handlePrefetchResult: file de la zone "' . $zone . '" -> ' . json_encode($queue));
         } catch (\Throwable $e) {
             log::add(__CLASS__, 'warning', 'Traitement du résultat de prefetch Frigate échoué : ' . $e->getMessage());
         }
     }
 
-    /**
-     * ADR-17 Amendment 4, Decision 5 — the monotonic cache-replace rule:
-     * - a numerically greater run_id than the one stored (or no usable stored run_id —
-     *   a legacy pre-14-4 entry) always replaces, whatever the rank;
-     * - the same run_id with a smaller (better) rank replaces;
-     * - the same run_id and rank, with the stored clip_found false and the incoming one
-     *   true, replaces (the clip-ready upgrade);
-     * - anything else (an older run, a same-run worse rank, a same-run/rank/clip-state
-     *   duplicate) is ignored.
-     */
-    private static function _prefetchResultShouldReplace(
-        array $existing, string $incomingRunId, int $incomingRank, bool $incomingClipFound
-    ): bool {
-        $storedRunId = isset($existing['run_id']) ? (string) $existing['run_id'] : '';
-        if ($storedRunId === '') {
-            return true;
+    /** True when `$zone` (normalized) is a zone_name of the equipment's zone mapping. */
+    private static function _zoneIsMapped($eqLogic, string $zone): bool {
+        $mapping = $eqLogic->getConfiguration('sia_zone_mappings', []);
+        if (is_string($mapping)) {
+            $mapping = json_decode($mapping, true);
         }
-        if ((float) $incomingRunId !== (float) $storedRunId) {
-            return (float) $incomingRunId > (float) $storedRunId;
+        $needle = mb_strtolower(trim($zone));
+        foreach (is_array($mapping) ? $mapping : [] as $entry) {
+            if (is_array($entry) && mb_strtolower(trim((string) ($entry['zone_name'] ?? ''))) === $needle) {
+                return true;
+            }
         }
-
-        $storedRank = isset($existing['rank']) ? (int) $existing['rank'] : self::PREFETCH_RANK_NONE;
-        if ($incomingRank !== $storedRank) {
-            return $incomingRank < $storedRank;
-        }
-
-        return $incomingClipFound && empty($existing['clip_found']);
+        return false;
     }
 
     public function toHtml($_version = 'dashboard') {

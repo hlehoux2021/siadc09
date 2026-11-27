@@ -945,88 +945,25 @@ def test_message_dispatches_prefetch_result_to_handler(message_body: str) -> Non
     assert "_handlePrefetchResult(" in message_body
 
 
-def test_handle_prefetch_result_keys_cache_by_camera_eqlogic_id(
+def test_handle_prefetch_result_appends_event_id_and_timestamp_to_the_zone_queue(
     handle_prefetch_result_body: str,
 ) -> None:
     """
+    Ticket 18.16.
+
     Expected result:
-    - camera_eqlogic_id is read from the incoming message and used as the cache key
+    - the zone queue (one Jeedom cache key) receives {event_id, ts}; no rank, run_id or
+      clip_found, and the shared sia_prefetch_cache attribute is no longer written
     """
-    # Assert: camera identity is the cache key
-    assert "camera_eqlogic_id" in handle_prefetch_result_body
-
-
-def test_handle_prefetch_result_writes_via_set_cache(
-    handle_prefetch_result_body: str,
-) -> None:
-    """
-    Expected result:
-    - the outcome is persisted via $eqLogic->setCache('sia_prefetch_cache', ...)
-    """
-    # Assert: uses the standard Jeedom ad hoc cache, same mechanism as sia_open_alarms
-    assert "setCache('sia_prefetch_cache'" in handle_prefetch_result_body
-
-
-def test_handle_prefetch_result_stores_found_event_id_and_timestamp(
-    handle_prefetch_result_body: str,
-) -> None:
-    """
-    Expected result:
-    - the cache entry stores 'found', 'event_id', and a timestamp ('ts')
-    """
-    # Assert: all three fields siaDC09Cmd::_resolveFrigateSnapshotUrl() reads are written
-    assert "'found'" in handle_prefetch_result_body
+    # Assert: queue entry fields
     assert "'event_id'" in handle_prefetch_result_body
     assert "'ts'" in handle_prefetch_result_body
-
-
-def test_handle_prefetch_result_never_merges_stale_entries(
-    handle_prefetch_result_body: str,
-) -> None:
-    """
-    Story 14-4 (ADR-17 Amendment 4, superseding 14-2 AC5): when _handlePrefetchResult()
-    does replace the per-camera cache entry (per its run_id/rank monotonic rule, tested
-    separately), it must still be a full replace, never a merge with or partial
-    preservation of a previous entry's 'found'/'event_id' values.
-
-    Expected result:
-    - the assignment writes a fresh array literal at $cache[<key>], not a partial
-      merge into an existing entry
-    """
-    # Assert: a plain assignment (fresh entry), not array_merge or a conditional keep
-    assert re.search(r"\$cache\[[^\]]+\]\s*=\s*\[", handle_prefetch_result_body), (
-        "_handlePrefetchResult() must overwrite the cache entry with a fresh array, "
-        "never merge with a previous entry"
-    )
-    assert "array_merge" not in handle_prefetch_result_body
-
-
-# ── Story 14-3 — _handlePrefetchResult() stores clip_found ──────────────────
-
-
-def test_handle_prefetch_result_stores_clip_found(
-    handle_prefetch_result_body: str,
-) -> None:
-    """
-    Story 14-3, AC3: the cache entry gains a fourth key, 'clip_found', derived from the
-    incoming message's clip_found field — same defensive coercion pattern as 'found'
-    (!empty(), never crashes on an absent/malformed key).
-
-    Expected result:
-    - the cache entry array literal includes a 'clip_found' key
-    - it is derived from $data['clip_found'] via the same !empty() coercion as 'found'
-    """
-    # Assert: new key present in the fresh-array literal
-    assert "'clip_found'" in handle_prefetch_result_body
-    # Assert: same defensive coercion convention as the existing 'found' field —
-    # a payload with clip_found absent/falsy must never crash, just store false
-    assert re.search(
-        r"'clip_found'\s*=>\s*!empty\(\s*\$data\[\s*['\"]clip_found['\"]\s*\]\s*\)",
-        handle_prefetch_result_body,
-    ), "clip_found must use the same !empty($data['clip_found']) defensive coercion as 'found'"
-
-
-# ── Story 6.3 — error_update uses plugin-level config ───────────────────────
+    # Assert: stored through the Jeedom cache by zone key
+    assert "prefetchQueueKey(" in handle_prefetch_result_body
+    assert "cache::set(" in handle_prefetch_result_body
+    # Assert: removed machinery
+    for gone in ("rank", "run_id", "clip_found", "sia_prefetch_cache", "setCache("):
+        assert gone not in handle_prefetch_result_body, gone
 
 
 def test_error_update_uses_config_save(message_body: str) -> None:

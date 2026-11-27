@@ -158,70 +158,27 @@ class TestPrefetchEventCase:
         """
         Expected result:
         - the payload sent to the daemon carries cmd=prefetchEvent, camera_eqlogic_id,
-          camera_name, frigate_host, run_id (Story 14-4)
+          camera_name, frigate_host, zone (ticket 18.16)
         """
         # Assert: fire-and-forget payload carries all fields the daemon needs
         assert "'cmd'" in prefetch_case_body and "'prefetchEvent'" in prefetch_case_body
         assert "'camera_eqlogic_id'" in prefetch_case_body
         assert "'camera_name'" in prefetch_case_body
         assert "'frigate_host'" in prefetch_case_body
-        assert "'run_id'" in prefetch_case_body
+        assert "'zone'" in prefetch_case_body
         # Assert: uses the existing fire-and-forget transport, no new IPC primitive
         assert "siaDC09::sendToDaemon(" in prefetch_case_body
 
-    def test_run_id_generated_via_microtime_full_precision_with_unique_suffix(
-        self, prefetch_case_body: str
-    ) -> None:
+    def test_no_run_id_placeholder_or_rank_left(self, prefetch_case_body: str) -> None:
         """
-        Story 14-4 (ADR-17 Amendment 4, R2): run_id is generated here, by the process that
-        owns the cache, as a numeric string — no clock-sync question with the daemon.
-
-        Code review (2026-09-27): a bare (string) microtime(true) is truncated by PHP's
-        `precision` ini (default 14 significant figures) to roughly 0.1ms resolution, not
-        true microsecond resolution — two triggers close enough together (e.g. two zones
-        mapped to the same camera) could collide on an identical run_id. sprintf('%.6f', ...)
-        forces full microsecond digits regardless of `precision`, and a random suffix
-        guarantees uniqueness even within the same microsecond.
+        Ticket 18.16.
 
         Expected result:
-        - runId is assigned from sprintf('%.6f', microtime(true)) with a random-bytes suffix,
-          never a bare (string) microtime(true) cast
+        - the case holds no run_id generation, no placeholder write
         """
-        # Assert: full-precision generation with a uniqueness suffix
-        assert re.search(
-            r"\$runId\s*=\s*sprintf\(\s*['\"]%\.6f['\"]\s*,\s*microtime\(true\)\s*\)", prefetch_case_body
-        )
-        assert "random_bytes(" in prefetch_case_body
-        # Assert: the precision-truncatable bare cast is gone
-        assert not re.search(r"\$runId\s*=\s*\(string\)\s*microtime\(true\)", prefetch_case_body)
-
-    def test_placeholder_written_before_send_to_daemon(self, prefetch_case_body: str) -> None:
-        """
-        Story 14-4 AC8: the placeholder cache entry must be written BEFORE sendToDaemon()
-        is called, so a create call that never gets a callback still can't leave a stale
-        hit sitting in the cache.
-
-        Expected result:
-        - _writePrefetchPlaceholder(...) is called, and it appears textually before
-          siaDC09::sendToDaemon(...)
-        """
-        # Assert: both calls present, in the required order
-        assert "_writePrefetchPlaceholder(" in prefetch_case_body
-        assert prefetch_case_body.index("_writePrefetchPlaceholder(") < prefetch_case_body.index(
-            "siaDC09::sendToDaemon("
-        )
-
-    def test_placeholder_not_written_on_any_early_return_path(self, execute_body: str) -> None:
-        """
-        Story 14-4: an empty zone, an unsubstituted '#zone#' tag, or an unresolved target
-        must never write a placeholder — there is no run to protect the cache for.
-
-        Expected result:
-        - _writePrefetchPlaceholder(...) appears exactly once in execute() (the single
-          call site, after target resolution, not duplicated on any early-return path)
-        """
-        # Assert: the placeholder write is the one and only call site
-        assert execute_body.count("_writePrefetchPlaceholder(") == 1
+        # Assert: removed machinery
+        assert "runId" not in prefetch_case_body
+        assert "_writePrefetchPlaceholder" not in prefetch_case_body
 
 
 class TestResolvePrefetchTarget:
@@ -330,6 +287,25 @@ class log {
     }
 }
 
+class cache {
+    public static array $store = [];
+    public ?array $value = null;
+    public static function byKey($key) {
+        $c = new self();
+        $c->value = self::$store[$key] ?? null;
+        return $c;
+    }
+    public function getValue($default = null) {
+        return $this->value ?? $default;
+    }
+    public static function set($key, $value, $lifetime = 0): void {
+        self::$store[$key] = $value;
+    }
+    public static function delete($key): void {
+        unset(self::$store[$key]);
+    }
+}
+
 class FakeEqLogic {
     public array $cache;
     private array $config;
@@ -342,6 +318,9 @@ class FakeEqLogic {
     }
     public function setCache($key, $value): void {
         $this->cache[$key] = $value;
+    }
+    public function getId() {
+        return 7;
     }
     public function getConfiguration($key, $default = null) {
         return $this->config[$key] ?? $default;
@@ -383,6 +362,9 @@ class siaDC09 {
     const MEDIA_CLIP_FORMAT_KEY = 'media_clip_format';
     const MEDIA_SINGLE_TAG_KEY = 'media_single_tag';
     const MEDIA_DEFAULTS = ['media_enabled' => 1, 'media_snapshot_enabled' => 1, 'media_clip_enabled' => 1, 'media_snapshot_format' => 'V', 'media_clip_format' => 'V', 'media_single_tag' => 1];
+    public static function prefetchQueueKey(int $id, string $zone): string {
+        return 'q_' . $id . '_' . md5(mb_strtolower(trim($zone)));
+    }
     public static array $sent = [];
     public static function sendToDaemon(array $params): void {
         self::$sent[] = $params;
@@ -453,82 +435,50 @@ def _run_execute_prefetch_event(
 
 
 class TestExecutePrefetchEventRealRun:
-    """Story 14-4, AC8: real execute()'s prefetchEvent case writes the placeholder and
-    sends run_id, in that order, end to end."""
+    """Ticket 18.16: real execute()'s prefetchEvent case sends the zone, no run_id, no cache write."""
 
-    def test_placeholder_present_in_cache_after_execute(self) -> None:
+    def test_payload_carries_zone_name_and_no_run_id(self) -> None:
         """
         Expected result:
-        - after execute(), the eqLogic's sia_prefetch_cache carries a placeholder entry
-          for the resolved camera, with rank=4, found=false, event_id=null
+        - the payload holds the zone entry's zone_name (as configured) and no run_id
         """
         result = _run_execute_prefetch_event(camera_eqlogic_id=42)
-        entry = result["cache"]["sia_prefetch_cache"]["42"]
-        # Assert: the placeholder shape
-        assert entry["found"] is False
-        assert entry["event_id"] is None
-        assert entry["clip_found"] is False
-        assert entry["rank"] == 4
+        sent = result["sent"][0]
+        # Assert: zone echoed key, run_id gone
+        assert sent["zone"] == "Salon"
+        assert "run_id" not in sent
+        assert sent["camera_eqlogic_id"] == 42
 
-    def test_placeholder_run_id_matches_sent_payload_run_id(self) -> None:
+    def test_no_cache_write_at_trigger(self) -> None:
         """
         Expected result:
-        - the run_id stored in the placeholder is exactly the run_id sent to the daemon —
-          the same value, generated once
+        - no placeholder: the eqLogic cache stays untouched
         """
         result = _run_execute_prefetch_event(camera_eqlogic_id=42)
-        entry = result["cache"]["sia_prefetch_cache"]["42"]
-        sent_run_id = result["sent"][0]["run_id"]
-        # Assert: same run_id in both places
-        assert entry["run_id"] == sent_run_id
-        assert isinstance(sent_run_id, str) and sent_run_id != ""
+        # Assert: nothing written
+        assert not result["cache"]
 
-    def test_placeholder_replaces_earlier_run_but_new_run_id_is_still_greater(self) -> None:
+    def test_no_send_when_target_unresolved(self) -> None:
         """
         Expected result:
-        - a placeholder written for a camera that already has an older entry stores a
-          numerically greater run_id than the one that was there before
-        """
-        older_entry = {
-            "found": True, "event_id": "evt-old", "clip_found": True, "rank": 1,
-            "run_id": "1000.000000", "ts": 900,
-        }
-        result = _run_execute_prefetch_event(camera_eqlogic_id=42, initial_cache={"42": older_entry})
-        entry = result["cache"]["sia_prefetch_cache"]["42"]
-        # Assert: the placeholder overwrote the older entry with a numerically newer run_id
-        # (run_id now carries a non-numeric uniqueness suffix — code review 2026-09-27 — so
-        # only its leading numeric prefix is comparable, matching PHP's own (float) cast
-        # behavior, which parses a leading numeric prefix and ignores trailing garbage)
-        assert entry["rank"] == 4
-        assert entry["event_id"] is None
-        assert float(entry["run_id"].split("-")[0]) > float(older_entry["run_id"])
-
-    def test_no_placeholder_or_send_when_target_unresolved(self) -> None:
-        """
-        Expected result:
-        - when the Frigate global config (URL/port) is absent, no placeholder is written
-          and no payload is sent
+        - when the Frigate global config (URL/port) is absent, nothing is sent
         """
         result = _run_execute_prefetch_event(frigate_url="", frigate_port="")
-        # Assert: nothing sent, no cache entry created (an untouched cache round-trips as
-        # an empty PHP array, decoded by json.loads() as either {} or [])
+        # Assert: nothing sent
         assert result["sent"] == []
-        assert "sia_prefetch_cache" not in result["cache"] or not result["cache"]["sia_prefetch_cache"]
 
 
 class TestExecutePrefetchEventMediaSwitch:
     """Story 17.10: the photo/video box gates the Frigate prefetch (and its forced capture)."""
 
-    def test_media_disabled_sends_nothing_and_writes_no_placeholder(self) -> None:
+    def test_media_disabled_sends_nothing(self) -> None:
         """
         Expected result:
-        - media_enabled=0: no prefetchEvent payload to the daemon, no cache placeholder
+        - media_enabled=0: no prefetchEvent payload to the daemon
         """
         result = _run_execute_prefetch_event(eq_config={"media_enabled": 0})
         # Assert: no forced capture can start without a payload
         assert result["sent"] == []
-        # Assert: cache untouched
-        assert "sia_prefetch_cache" not in result["cache"] or not result["cache"]["sia_prefetch_cache"]
 
     @pytest.mark.parametrize("config", [{}, {"media_enabled": 1}, {"media_enabled": "1"}])
     def test_media_enabled_or_legacy_still_prefetches(self, config: dict[str, Any]) -> None:

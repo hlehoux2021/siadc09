@@ -114,12 +114,12 @@ Communiquez ce schéma à la centrale.
 Quand la photo est cochée en FTPS, le plugin n'envoie pas la photo de l'événement Frigate mais une **série de 30 photos** :
 
 - **1 photo par seconde pendant 30 s**, soit 30 photos, extraites des **enregistrements de l'événement Frigate**, à partir du début de l'événement (Frigate doit **enregistrer** la caméra, `record.enabled`) ;
-- elle est construite **au départ de l'alarme** : rien n'est pris au premier capteur (Prefetch) et rien n'est gardé en mémoire entre les deux ;
+- elle est lue **au départ de l'alarme**, sur l'événement manuel `alarm` (20 s) créé au premier capteur (Prefetch) ; le démon ne garde que son horodatage de création, pour contrôler la pré-capture ;
 - elle est envoyée **seule** : la photo de l'événement n'est pas envoyée en plus ;
 - une image refusée par Frigate est redemandée une fois, puis ignorée (les numéros restent consécutifs) ; la série s'arrête après 3 images de suite introuvables (fin de l'enregistrement) ;
 - s'il n'y a aucune image, la **photo de l'événement** est envoyée seule et un avertissement est écrit dans le log ;
 - une alarme annulée pendant le délai ne demande rien à Frigate et ne dépose rien ;
-- le classement `person` / autre / `alarm` ne s'applique qu'à la vidéo (et à la photo en mode adresse).
+- **Prérequis Frigate** : enregistrement continu (1 à 2 minutes de conservation), `pre_capture` à 10 s (sinon un avertissement est écrit dans le log) et délai de déclenchement de l'alarme d'au moins 30 s. Il n'y a plus de classement ni de recherche d'événement : l'événement `alarm` est la seule source (voir [frigate.md](frigate.md)).
 
 ## En cas d'échec
 

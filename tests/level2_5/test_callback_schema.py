@@ -491,18 +491,20 @@ def test_info_update_zero_values_not_dropped() -> None:
 
 def test_prefetch_result_required_fields() -> None:
     """
-    prefetch_result requires type, camera_eqlogic_id, found, event_id, clip_found (Story
-    14-3), and rank/run_id (Story 14-4, ADR-17 Amendment 4) — PHP's _handlePrefetchResult()
-    keys its per-camera cache entry and applies its run_id/rank monotonic replace rule on
-    every message.
+    Ticket 18.16: prefetch_result requires type, camera_eqlogic_id, zone, found, event_id —
+    PHP's _handlePrefetchResult() appends the event to the per-zone queue; there is no
+    rank, run_id or clip_found any more.
 
     Expected result:
-    - All 7 required fields present in both the hit and miss samples
+    - All 5 required fields present in both the hit and miss samples
+    - none of the removed fields (rank, run_id, clip_found) is present
     """
     for payload in (SAMPLE_PREFETCH_RESULT_HIT, SAMPLE_PREFETCH_RESULT_MISS):
         for field in REQUIRED_FIELDS["prefetch_result"]:
             # Assert: all required fields present
             assert field in payload, f"Missing required field '{field}' in {payload}"
+        # Assert: removed fields stay removed
+        assert not {"rank", "run_id", "clip_found"} & set(payload)
 
 
 def test_prefetch_result_found_is_always_int_never_bool() -> None:
@@ -521,27 +523,10 @@ def test_prefetch_result_found_is_always_int_never_bool() -> None:
     assert SAMPLE_PREFETCH_RESULT_MISS["found"] == 0
 
 
-def test_prefetch_result_clip_found_is_always_int_never_bool() -> None:
-    """
-    Story 14-3 (AC1): "clip_found" follows the exact same int-not-bool convention as
-    "found" — _send_callback() drops the entire payload if any value is a Python bool.
-
-    Expected result:
-    - clip_found is exactly int, never bool, in both samples
-    - hit sample has clip_found=1, miss sample has clip_found=0
-    """
-    for payload in (SAMPLE_PREFETCH_RESULT_HIT, SAMPLE_PREFETCH_RESULT_MISS):
-        # Assert: strict int check, same reasoning as the "found" field above
-        assert type(payload["clip_found"]) is int, f"clip_found must be int, not bool: {payload}"
-    assert SAMPLE_PREFETCH_RESULT_HIT["clip_found"] == 1
-    assert SAMPLE_PREFETCH_RESULT_MISS["clip_found"] == 0
-
-
 def test_prefetch_result_miss_still_carries_event_id_key() -> None:
     """
-    AC5: a miss must still be an explicit, present message (event_id="") — never an
-    omitted key — so PHP always overwrites the per-camera cache entry and never keeps
-    a stale hit from an earlier, unrelated trigger on the same camera.
+    A miss (create refused) must still be an explicit, present message (event_id="") —
+    never an omitted key — so PHP can tell "no event" from a malformed message.
 
     Expected result:
     - SAMPLE_PREFETCH_RESULT_MISS has event_id present as an empty string, not omitted
@@ -564,34 +549,3 @@ def test_prefetch_result_survives_json_roundtrip() -> None:
         # Assert: found survives as int, not coerced to bool/string
         assert type(roundtripped["found"]) is int
 
-
-def test_prefetch_result_rank_is_always_int_never_bool() -> None:
-    """
-    Story 14-4 (ADR-17 Amendment 4): "rank" (1=person/2=other/3=manual/4=none) follows the
-    same int-not-bool convention as "found"/"clip_found".
-
-    Expected result:
-    - rank is exactly int, never bool, in both samples
-    - hit sample has rank=1 (person), miss sample has rank=4 (none)
-    """
-    for payload in (SAMPLE_PREFETCH_RESULT_HIT, SAMPLE_PREFETCH_RESULT_MISS):
-        # Assert: strict int check, same reasoning as the "found" field above
-        assert type(payload["rank"]) is int, f"rank must be int, not bool: {payload}"
-    assert SAMPLE_PREFETCH_RESULT_HIT["rank"] == 1
-    assert SAMPLE_PREFETCH_RESULT_MISS["rank"] == 4
-
-
-def test_prefetch_result_run_id_is_a_nonempty_string() -> None:
-    """
-    Story 14-4: "run_id" is the numeric string PHP generated (microtime(true)) and owns —
-    the daemon only ever echoes it back verbatim, never generates or parses it itself.
-
-    Expected result:
-    - run_id is a non-empty str in both samples, present even on a miss (same "never
-      omitted" convention as event_id)
-    """
-    for payload in (SAMPLE_PREFETCH_RESULT_HIT, SAMPLE_PREFETCH_RESULT_MISS):
-        # Assert: run_id is a non-empty string, never omitted
-        assert isinstance(payload["run_id"], str) and payload["run_id"], (
-            f"run_id must be a non-empty str: {payload}"
-        )

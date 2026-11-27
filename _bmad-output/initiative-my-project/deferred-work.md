@@ -281,3 +281,15 @@ level2/level3 tests + golden fixture + harness. This closes the 4-group review o
 - source_plan: `_bmad-output/initiative-my-project/epic-18-ftps-alarm-media-upload/story-18-15-photo-burst-by-ftp-and-ftps-plan.md`
   summary: The +0.2 s retry of a refused recordings frame (18.15) was never checked on a real Frigate.
   evidence: Unverified medium at most (an extra request per refused frame if it does nothing); run `scripts/frigate_recordings_snapshot_probe.py` on test-frigate against an event with recordings and compare the frames refused at ts with the same frames asked at ts + 0.2 s.
+
+- source_plan: `_bmad-output/initiative-my-project/epic-18-ftps-alarm-media-upload/story-18-16-manual-alarm-event-as-the-single-media-source-one-entr-plan.md`
+  summary: The daemon tests do not cover the 32-entry bound of the creation-epoch memory nor its pop in `_run_ftps_upload`, and no test pins that a trip during an upload leaves it running.
+  evidence: Review lens found it; the stored epoch and the empty-queue BA are tested, the pop and the bound are not. Low: a broken pop only disables the pre-capture WARNING.
+
+- source_plan: `_bmad-output/initiative-my-project/epic-18-ftps-alarm-media-upload/story-18-16-manual-alarm-event-as-the-single-media-source-one-entr-plan.md`
+  summary: On test-frigate, two triggers on one zone less than 20 s apart were not run, nor the check that an event starts 10 s before its creation (pre-capture 10 s) and has label `alarm` for 20 s.
+  evidence: Unverified medium (Q10 overlap: two manual events at once on one camera). Settle with one run: two triggers 10 to 15 s apart, then read both events in Frigate (label, duration, start_time, clip).
+
+- source_plan: `_bmad-output/initiative-my-project/epic-18-ftps-alarm-media-upload/story-18-16-manual-alarm-event-as-the-single-media-source-one-entr-plan.md`
+  summary: The pre-capture WARNING compares the daemon clock (taken after the create POST returns) with the `start_time` of Frigate; a clock gap or a slow response over 1 s gives a false or missed WARNING.
+  evidence: Unverified medium. Settle by comparing the daemon time at the create response with the creation epoch in the event id on test-frigate, over several runs.

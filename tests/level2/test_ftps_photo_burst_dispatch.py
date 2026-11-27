@@ -106,7 +106,7 @@ async def test_prefetch_requests_no_frame_and_arms_no_timer(daemon) -> None:
          patch.object(loop, "call_later") as timer:
         await daemon.on_message("prefetchEvent", {
             "camera_eqlogic_id": 42, "camera_name": _CAMERA, "frigate_host": _HOST,
-            "run_id": "1700000000.1-aa", "burst": True,
+            "zone": "Salon", "burst": True,
         })
         await _drain(daemon)
     # Assert: nothing fetched, no timer
@@ -219,7 +219,7 @@ async def test_cancelled_in_delay_nothing_fetched_or_uploaded(daemon) -> None:
          patch.object(daemon_module, "upload_bytes") as single:
         await daemon.on_message("prefetchEvent", {
             "camera_eqlogic_id": 42, "camera_name": _CAMERA, "frigate_host": _HOST,
-            "run_id": "1700000000.1-aa",
+            "zone": "Salon",
         })
         await _drain(daemon)
     # Assert: nothing fetched, nothing uploaded

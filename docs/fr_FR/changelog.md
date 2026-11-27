@@ -1,6 +1,13 @@
 # Changelog plugin Télésurveillance SIA DC-09
 
 
+# Prochaine version (beta)
+
+- **Levée de doute Frigate simplifiée** : au premier capteur, le plugin crée un seul événement manuel `alarm` de 20 s ; il est la seule source de la photo, de la série de photos et de la vidéo. Plus de recherche d'événement réel ni de classement `person` / autre.
+- Une file d'événements par zone : chaque alarme (BA, FA, PA) prend le plus ancien événement de sa zone (120 s au plus) ; seul le désarmement vide les files.
+- **Prérequis Frigate** : enregistrement continu (1 à 2 minutes de conservation), `pre_capture` à 10 s (sinon un avertissement est écrit dans le log), délai de déclenchement de l'alarme d'au moins 30 s. Voir [frigate.md](frigate.md).
+- Aucune migration ; redémarrez le démon après la mise à jour.
+
 # Version 0.1.2 (beta)
 
 - Icône du plugin ajustée sur le gabarit Jeedom (vignette 309x309, bandeau inférieur transparent).

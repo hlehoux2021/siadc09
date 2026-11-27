@@ -254,6 +254,7 @@ SUPERVISION_INTERVAL_S = 60  # Default supervision interval (seconds)
 RECONNECT_BACKOFF_FACTORS: Final[tuple[float, ...]] = (1.0, 2.0, 4.0, 10.0, 10.0, 10.0)
 RECONNECT_BACKOFF_CAP_S: Final[float] = 300.0  # Ceiling for any single reconnect attempt's delay
 STRIKE_CAP = 3  # Strike counter capped at 3
+PRECAPTURE_MEMORY_MAX: Final[int] = 32  # Manual-event creation epochs kept (ticket 18.16)
 SIA_SEQ_MAX: Final[int] = 10000  # Sequence wraps 9999 → 0000 (SIA DC-09 § 5.5.1.5)
 # Story 1-5 AC4 (§ 5.6.1.2): immediate re-sends of a NAKed supervision frame before a strike.
 SUPERVISION_NAK_RESENDS: Final[int] = 2
@@ -327,10 +328,8 @@ class OnMessageParams(TypedDict, total=False):
 
     camera_eqlogic_id/camera_name/frigate_host (Story 14-2, ADR-17 Amendment 3): present
     only for the "prefetchEvent" command, sent by siaDC09Cmd::_resolvePrefetchTarget().
-    run_id (Story 14-4, ADR-17 Amendment 4): present only for "prefetchEvent" — a numeric
-    string PHP generates (microtime(true)) and owns; echoed back verbatim on every
-    "prefetch_result" callback of the run, so PHP's cache can tell a newer run from an
-    older, stale one (siaDC09::_handlePrefetchResult()'s monotonic replace rule).
+    For "prefetchEvent" (ticket 18.16) `zone` is required: the daemon echoes it in its single
+    "prefetch_result" callback so PHP appends the event to that zone's queue.
 
     sia_code (Story 13-1, ADR-18): present only for "disarm"/"alarmReset" — these two commands
     carry their own sia_code per sendToDaemon() call (BC and/or OP), rather than a single
@@ -349,7 +348,6 @@ class OnMessageParams(TypedDict, total=False):
     camera_eqlogic_id: int
     camera_name: str
     frigate_host: str
-    run_id: str
     sia_code: str
     user_number: int | None
 
@@ -567,6 +565,9 @@ class SIADaemon(BaseDaemon):
         self._sia_builder: SIAMessageBuilder = SIAMessageBuilder(crc_format="SIA")
         self._ring_buffer: RingBuffer = RingBuffer()
         self._tasks: set[asyncio.Task] = set()
+        # Ticket 18.16: creation epoch of the manual events created by this daemon (event id ->
+        # epoch), for the pre-capture WARNING of the photo series; bounded, oldest dropped.
+        self._event_created_at: dict[str, float] = {}
         self._logger = logging.getLogger(__name__)
         if preset.encryption_enabled and _enc_key_error is not None:
             self._logger.error(f"Encryption enabled but key rejected: {_enc_key_error} — nothing will be sent")
@@ -665,7 +666,10 @@ class SIADaemon(BaseDaemon):
             self._logger.warning("FTPS: no Frigate event for this alarm — nothing to send")
             return
         if media.snapshot:
-            series = await fetch_event_frames(media.frigate_host, media.event_id)
+            series = await fetch_event_frames(
+                media.frigate_host, media.event_id,
+                self._event_created_at.pop(media.event_id, None),
+            )
             if series is not None and series.frames:
                 await self._upload_series(media, series)
             else:
@@ -3039,8 +3043,8 @@ class SIADaemon(BaseDaemon):
                 - "user_number": int — configured SIA user (stories 13-1/13-4), address
                   field for "disarm"/"alarmReset"/"arm" frames
                 - "media_url": str — camera/media URL (None if absent)
-                - "camera_eqlogic_id"/"camera_name"/"frigate_host"/"run_id" — prefetchEvent
-                  only (Story 14-4, ADR-17 Amendment 4)
+                - "camera_eqlogic_id"/"camera_name"/"frigate_host"/"zone" — prefetchEvent
+                  only (ticket 18.16)
 
         Reference: daemon-design.md Component 1 — Task 1.6 on_message()
         Reference: daemon-design.md — "Forbidden char policy" for media_url
@@ -3053,12 +3057,12 @@ class SIADaemon(BaseDaemon):
             camera_eqlogic_id = params.get("camera_eqlogic_id")
             camera_name = params.get("camera_name")
             frigate_host = params.get("frigate_host")
-            run_id = params.get("run_id")
-            if camera_eqlogic_id is None or not camera_name or not frigate_host or not run_id:
+            prefetch_zone = params.get("zone")
+            if camera_eqlogic_id is None or not camera_name or not frigate_host or not prefetch_zone:
                 self._logger.warning(
                     "on_message: prefetchEvent missing required params — ignored "
                     f"(camera_eqlogic_id={camera_eqlogic_id!r}, camera_name={camera_name!r}, "
-                    f"frigate_host={frigate_host!r}, run_id={run_id!r})"
+                    f"frigate_host={frigate_host!r}, zone={prefetch_zone!r})"
                 )
                 return
             try:
@@ -3072,10 +3076,10 @@ class SIADaemon(BaseDaemon):
             self._logger.debug(
                 f"on_message: prefetchEvent spawning tracked task for camera_eqlogic_id="
                 f"{cam_id}, camera_name={camera_name!r}, frigate_host={frigate_host!r}, "
-                f"run_id={run_id!r}"
+                f"zone={prefetch_zone!r}"
             )
             self._track_task(
-                self._run_prefetch(cam_id, camera_name, frigate_host, str(run_id)),
+                self._run_prefetch(cam_id, camera_name, frigate_host, str(prefetch_zone)),
                 name=f"frigate-prefetch-{cam_id}",
             )
             return
@@ -3188,51 +3192,43 @@ class SIADaemon(BaseDaemon):
                 "(not enabled, or host/user empty, or started without --ftps-* — restart the daemon)"
             )
 
-    # ===== STORY 14-2/14-4 (ADR-17 Amendment 3/4): FRIGATE EVENT PREFETCH =====
+    # ===== STORY 14-2/14-4/18.16 (ADR-17 Amendment 3/4): FRIGATE EVENT PREFETCH =====
 
     async def _run_prefetch(
-        self, camera_eqlogic_id: int, camera_name: str, frigate_host: str, run_id: str
+        self, camera_eqlogic_id: int, camera_name: str, frigate_host: str, zone: str
     ) -> None:
-        """Run the best-effort alarm-media prefetch, pushing each improvement back to PHP.
+        """Create the manual `alarm` event of a trip and send its id back to PHP (18.16).
 
-        Runs as a tracked background task spawned by on_message()'s "prefetchEvent"
-        branch — entirely inside the alarm zone's immediate-action window. Story 14-4
-        (ADR-17 Amendment 4) sends one callback per rank improvement (forced-capture
-        manual event first, then any-label real events ranked person > other label),
-        plus a clip-ready upgrade, instead of 14-2's single end-of-run callback. `run_id`
-        is echoed back on every callback unchanged, so PHP's monotonic cache rule
-        (siaDC09::_handlePrefetchResult()) can never let a late callback from an older
-        run overwrite a newer one — this replaces 14-2 AC5's "always send a result"
-        contract (superseded by the placeholder cache entry PHP writes before triggering
-        this run).
+        Runs as a tracked background task spawned by on_message()'s "prefetchEvent" branch.
+        One create call, one `prefetch_result` callback echoing the zone, so PHP appends the
+        event to that zone's queue. A refused create sends `found=0` (nothing is queued).
 
         Args:
-            camera_eqlogic_id: siaDC09-side cache key (the camera's Jeedom eqLogic id)
-            camera_name: Frigate-native camera name (getConfiguration('name') on the
-                camera eqLogic)
-            frigate_host: Frigate server host:port, e.g. "192.168.100.18:5000"
-            run_id: Numeric string PHP generated and owns (siaDC09Cmd::execute()'s
-                "prefetchEvent" case) — echoed back verbatim on every callback.
+            camera_eqlogic_id: The camera's Jeedom eqLogic id.
+            camera_name: Frigate-native camera name.
+            frigate_host: Frigate server host:port, e.g. "192.168.100.18:5000".
+            zone: Zone label of the trip, echoed back verbatim.
 
         Reference: ADR-17, Amendment 3/4 — _bmad-output/planning-artifacts/architecture.md
-        Reference: 14-4 Task 3.2
         """
         base_url = f"http://{frigate_host}"
         self._logger.debug(
-            f"_run_prefetch: querying {base_url} camera={camera_name!r} "
-            f"(camera_eqlogic_id={camera_eqlogic_id}, run_id={run_id!r})"
+            f"_run_prefetch: creating the manual event on {base_url} camera={camera_name!r} "
+            f"(camera_eqlogic_id={camera_eqlogic_id}, zone={zone!r})"
         )
 
         async def _on_result(result: PrefetchResult) -> None:
-            self._logger.debug(f"_run_prefetch: result={result!r} (run_id={run_id!r})")
+            self._logger.debug(f"_run_prefetch: result={result!r} (zone={zone!r})")
+            if result.found and result.event_id and result.created_at is not None:
+                while len(self._event_created_at) >= PRECAPTURE_MEMORY_MAX:
+                    del self._event_created_at[next(iter(self._event_created_at))]
+                self._event_created_at[result.event_id] = result.created_at
             await self._send_callback({
                 "type": "prefetch_result",
                 "camera_eqlogic_id": camera_eqlogic_id,
+                "zone": zone,
                 "found": 1 if result.found else 0,
                 "event_id": result.event_id or "",
-                "clip_found": 1 if result.clip_found else 0,
-                "rank": result.rank,
-                "run_id": run_id,
             })
 
         await prefetch_alarm_media(base_url, camera_name, _on_result)

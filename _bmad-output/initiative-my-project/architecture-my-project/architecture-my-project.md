@@ -640,6 +640,30 @@ real-clip latency (0.53–11.49 s) makes a missing clip rare within 25 s.
 - Recommendation to Herve (config, not code): add `alarm: 15` under `snapshots.retain.objects` so forced snapshots
   last as long as their alert recordings (15 days).
 
+## ADR-17, Amendment 5 (2026-11-27) — Manual `alarm` event as the single media source (supersedes Amendment 4)
+
+**TLDR:** Amendment 4's search, any-label ranking, `run_id` and placeholder are **withdrawn**. The prefetch creates one
+manual `alarm` event (20 s) and PHP queues its id per zone. Amendment 4 itself is left unedited above. Ticket 18.16.
+
+| Amendment 4 element | Status |
+|---------------------|--------|
+| Event search (25 s polling), `rank`, `clip_found`, `run_id`, placeholder, per-camera cache attribute | Removed |
+| Forced manual create (`POST /api/events/<camera>/alarm/create`) | Kept, now the only source; duration 20 s |
+| 120 s validity | Kept, applied per queue entry |
+
+**Decision.**
+- Daemon: one create at the trip, then one `prefetch_result {type, camera_eqlogic_id, zone, found, event_id}` (`found` is int 0/1).
+- PHP: appends `{event_id, ts}` to the Jeedom cache key `siaDC09_prefetch_<eqLogic id>_<md5(normalized zone_name)>`
+  (one key per equipment and zone). BA, FA and PA take the oldest entry younger than 120 s and remove it. Only `disarm`
+  empties the queues. A result for an unknown or missing zone is dropped with one WARNING.
+- Photo series (18.15) and clip read the event's recordings; the series starts at the event `start_time`.
+- Pre-capture check: `start_time` must be 10 s (+/- 1 s) before the creation epoch (local clock at the create response);
+  otherwise one WARNING. The epoch lives in a bounded in-memory daemon dict (32 entries), lost on restart (check skipped).
+
+**Accepted risks.** Two trips in the same zone before the first alarm can pair an alarm with the other trip's event (same
+camera, seconds apart). FA/PA also consume a queue entry. User prerequisites: continuous recording of 1-2 min, pre-capture
+10 s, trigger delay of at least 30 s.
+
 ---
 
 ### ADR-19 — Pluggable message content formats *(added 2026-10-01, withdrawn 2026-10-17)*
