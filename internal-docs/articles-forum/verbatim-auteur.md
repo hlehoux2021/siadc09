@@ -160,3 +160,20 @@ Titre de l'article 8 :
 Titre de l'article 9 :
 
 > 3 (= « Le chat peut dormir », titre de l'article 9)
+
+## 10. Article 2 : recadrage
+
+> on ne change pas le titre; par contre le nouveau plan est mieux
+> (= fil « l'alarme sait où et quand, pas quoi » ; la zone comme sujet)
+
+> Pour la scène on peut mettre une notification sur jeedomconnect, sauf que moi je ne suis pas sur place
+
+> Dans l'article précédent, je vous racontais les circonstances qui m'ont conduit à renforcer petit à petit les dispositifs de surveillance de ma maison de campagne jusqu'à me lancer dans l'écriture d'un plugin faisant la connexion avec un centre de Télésurveillance
+
+> Attend c'est pas encore bon ;
+> L'idée c'est que après le premier cambriolage j'ai renforcé la porte du garage, mis des capteurs d'ouverture sur les volets et une alarme.
+> ça n'a pas empêché la 2ème fois de forcer la porte d'entrée et de rester 7 minutes le temps de ne rien trouvcer à prendre et de repartir
+> ça nous donne la chute sur le besoin des yeux et puis de la télésurveillance ; les yeux parce quand on est loin on ne peut pas venir vérifier sur place rapidement ; la télésurveillance ensuite pour pouvoir dormiur la nbuit
+
+> c'est vrai au 2eme j'avais des capteurs mais pas l'alarme. je l'ai ajouté dans un but dissuasif
+> (= correction de la chronologie : l'alarme date d'après le 2e cambriolage, comme dans l'article 1 ; le message précédent la plaçait après le 1er par erreur)
