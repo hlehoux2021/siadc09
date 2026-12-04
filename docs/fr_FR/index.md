@@ -150,7 +150,7 @@ Si une zone est reliée à une caméra Frigate, l'alarme d'intrusion peut être 
 
 1. Installez et configurez le **plugin Frigate**. siaDC09 lit l'adresse du serveur Frigate dans la configuration de ce plugin.
 2. À l'étape 1, dans la carte **Levée de doute photo / vidéo**, cochez **Joindre une photo ou une vidéo à l'alarme**, choisissez **Photo** et/ou **Vidéo**, puis le mode d'envoi (voir ci-dessous). Sans cette case, rien n'est préparé ni joint.
-3. À l'étape 3, choisissez la caméra de chaque zone.
+3. À l'étape 3, choisissez la caméra de chaque zone. Le panneau repliable **Caméras détectées** liste les caméras du plugin Frigate, disponibles ou non, avec la raison de l'indisponibilité ; seules les caméras disponibles sont proposées dans le tableau des zones.
 4. Le bouton **« Lier au plugin Alarme »** (étape 3) câble la commande **Prefetch événement Frigate** dans les actions immédiates de déclenchement (onglet Déclenchement) dès qu'une zone a une caméra, avec le Titre `#zone#` (voir [le câblage](#câbler-le-plugin-alarme)).
 
 ### Deux modes d'envoi
@@ -282,7 +282,7 @@ En plus, une tâche Jeedom vérifie toutes les 5 minutes que le démon répond e
 | Pas de photo dans l'alarme | Case « Joindre une photo ou une vidéo » décochée, commande Prefetch non câblée en action **immédiate**, Titre ≠ `#zone#`, caméra non choisie, Frigate injoignable, délai de déclenchement de l'alarme très court | Vérifiez la case à l'étape 1 et le câblage ; l'alarme part de toute façon |
 | Le démon refuse de démarrer, média par adresse (URL) activé | L'adresse du serveur Frigate (étape 1) est vide | Renseignez-la, ou désactivez le média |
 | Test FTPS en échec, dépôt de médias qui échoue | Serveur injoignable, certificat modifié ou non reconnu, identifiants refusés, dossier distant absent | Voir la page [Dépôt FTP/FTPS](media-ftps.md) ; l'alarme part de toute façon |
-| Une caméra Frigate n'apparaît pas à l'étape 3 | Caméra récente sans aucun événement Frigate : il manque la commande `info_id` du plugin Frigate | Lancez **Créer un évènement** sur l'équipement caméra, puis rouvrez l'assistant |
+| Une caméra Frigate est indisponible (ou absente) à l'étape 3 | Le plugin Frigate n'a pas attribué de nom Frigate à la caméra, ou l'URL et le port du plugin Frigate ne sont pas configurés | Ouvrez la carte **Caméras détectées** : la raison est indiquée pour chaque caméra. Corrigez-la dans le plugin Frigate, puis rouvrez l'assistant |
 | Modification de configuration sans effet | Le démon ne relit pas la configuration à chaud | Redémarrez le démon |
 
 **Les logs** : `siaDC09` (partie Jeedom) et `siaDC09_daemon` (démon). Les lignes INFO/WARNING/ERROR sont en français ; en niveau **Debug**, le plugin écrit en plus le détail technique (en anglais), dont les trames hexadécimales. La clé AES n'apparaît jamais dans les logs.
