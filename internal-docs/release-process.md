@@ -69,8 +69,17 @@ File: `docs/fr_FR/changelog.md`, French, newest version first.
 1. One commit on `dev`: `pluginVersion`, `DAEMON_VERSION`, changelog entry.
 2. `python3 -m pytest tests/level1/` (at least `test_daemon_version.py`).
 3. `git push`.
-4. Run `publish-beta` (above) and check `origin/beta`.
+4. Run `publish-beta` (above) and check `origin/beta`. The documentation site follows (see "Documentation site").
 5. Stable release only: fast-forward `master`, tag `vX.Y.Z` on the published commit, then follow the Market procedure.
+
+## Documentation site
+
+GitHub Pages (`https://hlehoux2021.github.io/siadc09/fr_FR/`, linked from `plugin_info/info.json`) deploys from branch **`beta`**, folder `/docs` (Settings → Pages, legacy branch build). The site therefore always matches the published plugin and updates by itself when `publish-beta` runs: no manual step.
+
+- Docs written on `dev` stay offline until the next `publish-beta`.
+- Stable release only: switch the Pages source to `master` (`/docs`), since a stable does not come from `beta`.
+- `master` stays the default branch for the "Run workflow" button; that is unrelated to the Pages source.
+- Check after a publication: `/fr_FR/changelog` shows the new version section (rebuild takes one to two minutes).
 
 ## Market listing text
 

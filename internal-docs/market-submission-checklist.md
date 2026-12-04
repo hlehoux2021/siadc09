@@ -21,7 +21,7 @@ Steps to publish siaDC09 on the Jeedom Market. The **files** are prepared in the
 
 `info.json` points to `https://hlehoux2021.github.io/siadc09/#language#/` and `…/#language#/changelog`.
 
-- [ ] 👤 Enable **GitHub Pages** for `hlehoux2021/siadc09` (Settings → Pages → deploy from branch, folder `/docs`).
+- [ ] 👤 Enable **GitHub Pages** for `hlehoux2021/siadc09` (Settings → Pages → deploy from branch `beta`, folder `/docs`; see `release-process.md`, "Documentation site").
 - [ ] 👤 Open `https://hlehoux2021.github.io/siadc09/fr_FR/` and `…/fr_FR/changelog` in a browser and check that both render. If Pages needs `.md`-less URLs, keep the default Jekyll build (it serves `index.md` → `/fr_FR/`, `changelog.md` → `/fr_FR/changelog`).
 
 ## 3. Market account and publication (👤)
