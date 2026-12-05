@@ -1,6 +1,15 @@
 # Changelog plugin Télésurveillance SIA DC-09
 
 
+# Version 1.0.0 (stable)
+
+Première version stable : mêmes fonctions que la 0.2.0 (beta), sans changement de fonctionnement.
+
+- Transmission des alarmes d'intrusion (BA), armement, désarmement et réinitialisation vers une centrale de télésurveillance, protocole SIA DC-09-2021 en TCP ou UDP ; supervision et test cyclique.
+- Levée de doute photo / vidéo avec Frigate (optionnelle).
+- Fonctionnement validé en conditions réelles : **TCP sans chiffrement**. Le chiffrement AES et l'UDP ne sont pas encore validés avec un récepteur réel : voir les [limitations connues](index.md#limitations-connues).
+- Aucune migration ; redémarrez le démon après la mise à jour et vérifiez dans le log la ligne `Démon SIA DC-09 version 1.0.0`.
+
 # Version 0.2.0 (beta)
 
 - **Levée de doute Frigate simplifiée** : au premier capteur, le plugin crée un seul événement manuel `alarm` de 20 s ; il est la seule source de la photo, de la série de photos et de la vidéo. Plus de recherche d'événement réel ni de classement `person` / autre.
