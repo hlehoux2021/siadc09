@@ -89,7 +89,7 @@ Because the backup contains the AES key, the FTPS password and the monitoring-ce
 
 ## Upgrade path
 
-The plugin is an early-tester version (0.1.0), installed from its Git repository; the Market comes later. An upgrade is therefore a repository update (pull the new version into `plugins/siaDC09/`), then:
+Upgrade from the Market (Update Center). For a manual install from the Git repository, pull the new version into `plugins/siaDC09/` instead. Then:
 
 1. Jeedom picks up the new files in **Plugin management**; run the update from there if it proposes one.
 2. Jeedom creates any new command. Existing settings are untouched, and an equipment saved before a setting existed keeps its previous behaviour.

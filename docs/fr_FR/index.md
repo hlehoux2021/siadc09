@@ -37,9 +37,9 @@ Vous aurez besoin de :
 
 ## Installation
 
-> ⏳ **Pas encore disponible sur le Market Jeedom** : l'installation depuis le Market (catégorie Sécurité) est prévue pour plus tard. En attendant, le plugin s'installe manuellement depuis GitHub : voir [l'installation manuelle dans le README](https://github.com/hlehoux2021/siadc09#manual-install-from-github).
+> Le plugin est disponible sur le **Market Jeedom** (catégorie Sécurité). Une installation manuelle depuis GitHub reste possible : voir [l'installation manuelle dans le README](https://github.com/hlehoux2021/siadc09#manual-install-from-github).
 
-1. *(à venir)* Installez le plugin depuis le **Market Jeedom** (catégorie Sécurité), puis activez-le. En attendant : installation manuelle depuis GitHub, puis activation dans **Plugins → Gestion des plugins**.
+1. Installez le plugin depuis le **Market Jeedom** (catégorie Sécurité), puis activez-le dans **Plugins → Gestion des plugins**.
 2. Sur la page de configuration du plugin, lancez l'**installation des dépendances** (Python : `jeedomdaemon`, `cryptography`). Attendez le statut **OK**.
 3. Ouvrez **Plugins → Sécurité → Télésurveillance SIA DC-09**. L'équipement « Télésurveillance » est créé automatiquement s'il n'en existe pas déjà un.
 4. Suivez l'assistant ci-dessous. Le démon ne peut pas démarrer tant que l'assistant n'est pas terminé.

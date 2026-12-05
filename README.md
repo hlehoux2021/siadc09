@@ -66,17 +66,17 @@ siaDC09 is an independent open-source project, **not certified** by the SIA, by 
 - `jeedomdaemon==1.2.9` — daemon framework
 - `cryptography==43.0.3` — AES primitives
 
-### From the Jeedom Market (future)
+### From the Jeedom Market
 
-> ⏳ **Not available yet**: siaDC09 is not published on the Jeedom Market. The steps below describe how installation *will* work once it is; until then, use the [manual install](#manual-install-from-github).
+siaDC09 is available on the Jeedom Market (category *Security*). A [manual install](#manual-install-from-github) from GitHub is also possible.
 
-1. *(future)* **Plugins → Plugin management → Market**, search *SIA DC-09*, install and activate.
-2. *(future)* On the plugin configuration page, click **Relancer** under *Dépendances* and wait for **OK**.
-3. *(future)* Open **Plugins → Sécurité → Télésurveillance SIA DC-09** and run the wizard (below).
+1. **Plugins → Plugin management → Market**, search *SIA DC-09*, install and activate.
+2. On the plugin configuration page, click **Relancer** under *Dépendances* and wait for **OK**.
+3. Open **Plugins → Sécurité → Télésurveillance SIA DC-09** and run the wizard (below).
 
 ### Manual install (from GitHub)
 
-This is currently the only way to install the plugin. Clone the repository and symlink it into the Jeedom plugin directory under the plugin ID:
+Alternative to the Market install. Clone the repository and symlink it into the Jeedom plugin directory under the plugin ID:
 
 ```bash
 git clone https://github.com/hlehoux2021/siadc09.git
