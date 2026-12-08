@@ -15,7 +15,7 @@ Récit à la première personne d'un utilisateur Jeedom (depuis 2017, ingénieur
 | Structure | Étapes logiques reconstruites (détours racontés mais condensés) ; réflexion démarrée en février 2026 |
 | Le chat | Présent au début seulement (articles 1 et 4) ; pas de fil rouge ; chute à l'article 9 |
 | Plugin Alarm | Capteurs + Alarm dans un seul article ; pas un tuto : spécificités de l'usage, remerciements à Loïc et à Jeedom |
-| Point culminant | Scénario d'intrusion simulé complet : alarme, clip, direct des 5 caméras chez l'opérateur |
+| Point culminant | Scénario d'intrusion simulé complet : alarme, clip, direct des 6 caméras chez l'opérateur |
 | Rôle du plugin | Annoncé dès le début comme le but : la brique manquante |
 | Obstacles = tension | Fausses détections Frigate ; exposer sans s'exposer ; trouver un télésurveilleur qui joue le jeu |
 | Niveau de détail | Récit + mini-résumé de config (5-10 lignes clés, captures) |
@@ -93,16 +93,18 @@ Paragraphe de fin (identique partout) :
 ### 3. Des yeux pour la nuit
 - Pourquoi des caméras : dissuader (caméras visibles, sticker), curiosité technologique, jeter un oeil chez soi
 - Refus des systèmes propriétaires (caméras « à détection IA » à prix exorbitant) ; choix de caméras non liées à un système d'alarme, gérées par des plugins Jeedom
-- Pourquoi plusieurs : une maison a 4 côtés avec des ouvertures ; découverte du plugin Frigate pour Jeedom, décision d'installer un Frigate (annonce de l'article 4)
+- Pourquoi plusieurs : une maison a 4 côtés avec des ouvertures ; « une seule ne suffit pas » (Frigate n'est PAS annoncé ici : il arrive à la chute, option A validée)
 - Emplacement : à l'extérieur, filmant les ouvertures (volets) protégées par des capteurs
-- Conseils d'achat : pas de méga-pixels, pas de détection IA (voir Frigate) ; revenir à l'optique : capteur pas trop petit, bonne réputation en vision infrarouge de nuit (grosses différences entre modèles)
+- Ordre des sections (validé) : pourquoi, pas de propriétaire, combien et où, **réseau PoE avant les modèles** (le PoE conditionne le choix), quoi acheter, bilan
 - Réseau : câble Ethernet avec alimentation PoE sous les avancées de toit (moins de fils) ; une caméra en Wi-Fi pour le hall d'entrée
 - Astuce : switch PoE d'occasion pas cher ; éviter les modèles trop anciens (débit) ; vérifier la puissance d'alimentation
+- Choix du modèle : pas de méga-pixels, pas de détection IA (voir Frigate) ; revenir à l'optique : capteur pas trop petit, bonne réputation en vision infrarouge de nuit (grosses différences entre modèles)
+- Dôme, tourelle ou bullet : d'abord des dômes (réputés plus résistants ; les bullets sont disgracieuses sur une façade, « je ne veux pas ressembler à un pénitencier ») ; mais infrarouge plus faible et reflets possibles dans le dôme ; après essais, adoption des Reolink RLC520A en **tourelle**
 - Exemple de modèle : plusieurs Reolink RLC520A (5 MP, filaire PoE, bonne qualité infrarouge) ; environ 60 € en surveillant les promos
 - Insister sur la qualité infrarouge : sans elle la caméra ne voit rien la nuit, et les 2 intrusions ont eu lieu la nuit
-- Installation : 5 caméras, 4 faces de la maison plus le hall d'entrée ; quatre en PoE, une en Wi-Fi (hall)
+- Installation : **6 caméras**, 4 faces de la maison, le hall d'entrée et le garage ; cinq en PoE (dont le garage), une en Wi-Fi (hall) ; la 6e, dans le garage, voit le chat entrer et sortir par la chatière (clin d'œil discret, le chat dort dans le garage) ; une caméra par face (nord, sud, est, ouest, « grosso modo ») ; on aurait pu en mettre 2 au nord et au sud (côté long de la maison), mais budget et surtout câblage en plus
 - Flux RTSP : traité dans l'article Frigate (décision de l'auteur)
-- Gain : des caméras en place ; teaser : « il faut qu'elles servent à autre chose qu'à enregistrer, et ne pas les exposer directement »
+- Chute (validée, option A) : 6 caméras qui voient la nuit, mais une caméra qui filme sans que personne n'enregistre ni ne trie ne sert à rien le matin d'après ; découverte du plugin Frigate pour Jeedom, « je m'installe un Frigate » ; prochain épisode : Frigate, chef d'orchestre. Frigate = avant tout un enregistreur d'événements ; la non-exposition des caméras n'est pas annoncée ici (considération de sécurité, articles 4 et 5)
 
 > Besoin de dissuader en mettant des cameras visibles et un sticker de surveillance ; intérêt technologie aussi et envie de pouvoir jeter un oeil sur ce qui se passe chez moi.
 
@@ -122,10 +124,10 @@ Paragraphe de fin (identique partout) :
 
 > on peiut voir si on doit insister sur la qualité infrarouge, sinon la caméra ne voit rien la nuit (mes 2 intrusions ont eu lieu la nuit)
 
-> (rappel, article 5) ils ont également le flux real-time de mes 5 caméras
+> (rappel, article 5) ils ont également le flux real-time de mes 6 caméras
 
 ### 4. Frigate, chef d'orchestre
-- Ce que Frigate m'apporte : gestion simultanée des 5 caméras ; détection des mouvements ; enregistrement (en continu et des mouvements détectés) ; rediffusion RTSP des flux temps réel
+- Ce que Frigate m'apporte : gestion simultanée des 6 caméras ; détection des mouvements ; enregistrement (en continu et des mouvements détectés) ; rediffusion RTSP des flux temps réel
 - Chapitre « Matériel » : ASUS Mini PC NUC14 N150 avec 8 Go, installation sous Proxmox, accélérateur de détection intégré au N150
 - Chapitre « Stockage » : réparti entre le disque du NUC et le NAS pour l'historisation `[?]` durée, volumes
 - Chapitre « Flux » : config des flux dans Frigate / go2rtc (récupération des flux RTSP des caméras et rediffusion RTSP en temps réel) `[?]` détails
@@ -137,7 +139,7 @@ Paragraphe de fin (identique partout) :
 - Questions à reprendre pendant la rédaction (l'auteur y répondra alors) : stockage (jours gardés sur le NUC et le NAS, capacités) ; flux (comment trouver l'adresse RTSP d'une Reolink, ce que go2rtc ajoute) ; enregistrements et détections (rétention, objets suivis, zones)
 
 > l'araignée et le chat c'est juste une anecdote, ça ne fait pas un titre. Le sujet c'est frigate, ce qu'il m'a apporté:
-> - la gestion simultanée des 5 caméras,
+> - la gestion simultanée des 6 caméras,
 > - la detection des mouvements
 > - l'enregistrement (en continu et des mouvements détectés)
 > - la rediffusion rtsp des flux temps-réel
@@ -243,12 +245,12 @@ Paragraphe de fin (identique partout) :
 ### 8. La levée de doute
 - Mise en scène : simulation (capteurs d'ouverture virtuels déclenchés, caméras qui filment à vide) ; centre de test prévenu
 - Chronologie : capteur, alarme SIA, lien du clip reçu avec l'alarme (ou fichier déposé en FTP)
-- La levée de doute : l'opérateur voit la fiche de traitement et le clip, puis le direct de mes 5 caméras sur son mur d'écrans
+- La levée de doute : l'opérateur voit la fiche de traitement et le clip, puis le direct de mes 6 caméras sur son mur d'écrans (le télésurveilleur voit tous les flux)
 - Ce que voit l'opérateur : captures de la fiche et du clip `[?]`
 - Le moment où ça marche (captures, minutage) `[?]`
 
 > j'ai fait des tests simulés, je déclenche des capteurs d'ouverture virtuels, j'ai les cameras qui filment à vide, je contact le centre de test et je lui envoie la capture vidéo ; on appel ça la levée de doute
-> ils ont également le flux real-time de mes 5 caméras
+> ils ont également le flux real-time de mes 6 caméras
 
 > le clip:l'opérateur reçoit le lien web vers le clip en même temps que l'alarme; le clip apparaît en même temps que la fiche de traitement du site ; il a également accès à toutes les caméras en direct sur son mur d'écrans.
 

@@ -45,7 +45,7 @@
 ## 3. Le test d'intrusion (réponse 1 du tour suivant)
 
 > 1 j'ai fait des tests simulés, je déclenche des capteurs d'ouverture virtuels, j'ai les cameras qui filment à vide, je contact le centre de test et je lui envoie la capture vidéo ; on appel ça la levée de doute
-> ils ont également le flux real-time de mes 5 caméras
+> ils ont également le flux real-time de mes 6 caméras
 
 ## 4. Le clip, SIA, la vidéo (réponses 2, 3 et 4 du tour suivant)
 
@@ -98,10 +98,27 @@ Compléments (réponses aux questions 1, 2, 3, 4, 5 du tour suivant) :
 > oui, pour 60€ en regardant les promos on peut trouver une camera qui convient bien
 > Le titre 3 (= « Des yeux pour la nuit », titre de l'article 3)
 
+Article 3, relecture du plan (2026-12-08) :
+
+> note, il y a 6 cameras, avec une dans le garage.
+> le chat dort dans le garage. la 6ème caméra le voit entrer et sortir par la chatière.
+> le garage est en poe.
+> le télésurveilleur verra tous les flux.
+
+> j'ai commencé par acheter des caméras dome car elle sont réputées plus résistantes et par avis personnel les cameras bullet je les trouve disgracieuses (vu que c'est sur ma facade, je veux par ressembler à un pénitencier)
+> mais j'ai trouvé que celle que j'avais acheté étaient plus faibles en infrarouge et que le dome pouvait générer des reflets
+> donc j'ai testé et adopté les reolink RLC520A en tourelle
+
+> le réseau poe conditionne les modèles. (= réseau avant le choix des modèles)
+> frigate est avant tout un enregistreur d'evenements; la non exposition c'est pas la fonctionnalité principale, c'est une considération de sécurité
+> option A (= Frigate annoncé seulement à la chute) ; ok pour la chute
+
+> oui nord, sud, est ouest grosso modo, on pourrait avoir 2 cameras au nord et au sud car c'est le côté long de la maison, mais c'est un budget et surtout du cablage en plus
+
 ## 8. Article 4 : Frigate (cadrage du sujet)
 
 > l'araignée et le chat c'est juste une anecdote, ça ne fait pas un titre. Le sujet c'est frigate, ce qu'il m'a apporté:
-> - la gestion simultanée des 5 caméras,
+> - la gestion simultanée des 6 caméras,
 > - la detection des mouvements
 > - l'enregistrement (en continu et des mouvements détectés)
 > - la rediffusion rtsp des flux temps-réel
