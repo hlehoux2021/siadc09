@@ -194,3 +194,12 @@ Titre de l'article 9 :
 
 > c'est vrai au 2eme j'avais des capteurs mais pas l'alarme. je l'ai ajouté dans un but dissuasif
 > (= correction de la chronologie : l'alarme date d'après le 2e cambriolage, comme dans l'article 1 ; le message précédent la plaçait après le 1er par erreur)
+
+## 11. Article 3 : section 5, quoi acheter (réponses aux questions 1 à 3 ; pas de réponse à la 4)
+
+> 1 En ce qui concerne la forme, j'ai exclu les cameras "tube" à cause de l'aspect estéthique trop voyant et style prison. J'ai commencé par essayer des cameras "dome" pour la discrétion et la résistance au vandalisme mais j'ai trouvé qu'elles avaient des reflets de nuit sur le dôme. Au final, j'ai acheté le format Tourelle
+> 2 Concernant la vision de nuit, il y a de réelles différences qui viennent principalement du nombre de leds infrarouge et de leur puissance ; cela fait une réelle différence donc je ne peux que conseiller de bien se renseigner via les sites de tests sur la vision nocturne de la camera
+> 3 3x RLC520A , 2x Tp-link Vigi C240i, 1x reolink Lumus pour le proche
+> Les Vigi sont un peu juste pour la vision de nuit ; j'en ai mis une dans le garage en sous-sol et l'autre sur une zone mieux éclairée.
+> J'ai aussi 2 cameras sans marque chinoises très peu chers mais qui sont quasi aveugles la nuit - pas utile pour la surveillance.
+> tu peux corriger les typos
