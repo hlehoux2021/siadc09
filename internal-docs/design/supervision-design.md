@@ -178,6 +178,22 @@ The `timestamp_old` auto-heal (parse CSR time from NAK → resync clock → retr
 deferred to v1.1. The T3 `SUPERVISION_DISCONNECTED` notification fires automatically
 after 3 strikes via `_update_sm1_from_strike()`.
 
+### SM1 log lines (levels and texts)
+
+French texts live in `messages.py`; all lines go through `_log_sm1_supervision()` /
+`_log_sm1_event()` (full table: `logging-design.md` § Task 5b.3).
+
+| Situation | Level | Message |
+|---|---|---|
+| First ACK (INITIALIZING → HEALTHY) | INFO | `SM1_CONNECTED` (only INFO line of the transition) |
+| ACK after strikes | INFO | `SM1_RECOVERED` (no generic state-change line) |
+| Strike 1-2 (timeout, NAK) | WARNING | `SM1_TIMEOUT_WARNING` / `SM1_NAK_TIMESTAMP` |
+| Strike 3, T3 just fired | ERROR | `SM1_LOST` (once, `CRITIQUE — ` prefix) |
+| Strike 3, later cycles | WARNING | `SM1_STILL_ABSENT` |
+| Transport error, retried next cycle | WARNING | strike line with "erreur réseau"; cause in DEBUG |
+| Frame not built | ERROR | `SM1_ENCODE_ERROR`, nothing sent |
+| RP frame not built | ERROR | `SM1_RP_ENCODE_ERROR`, nothing sent (one ERROR line) |
+
 ---
 
 ### TCP half-open stall at DEGRADED(strike=3)

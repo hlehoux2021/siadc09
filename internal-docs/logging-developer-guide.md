@@ -43,7 +43,7 @@ Every significant event produces **TWO** log entries:
 
 ```python
 # User-friendly INFO line (French, significant event)
-logger.info("Connexion à la centrale établie")
+logger.info("Connexion à la télésurveillance établie")
 
 # Technical DEBUG line (English, full context)
 logger.debug("SM1: INIT→HEALTHY | seq=001 strike=0 | ACK: crc_format=hex raw=0a303030...")
@@ -78,7 +78,7 @@ logger.debug("SM2: IDLE→PENDING | event=BA zone=Salon seq=007 retries_left=3")
 - **Audience:** End users, Jeedom admin panel
 - **Content:** High-level operational status
 - **Examples:**
-  - "Connexion à la centrale établie"
+  - "Connexion à la télésurveillance établie"
   - "Timeout supervision (strike 2/3) — nouvelle tentative"
   - "Alarme incendie non transmise après 3 tentatives"
 
@@ -114,23 +114,31 @@ logger.debug("[← CSR] ACK | seq=001 elapsed=234ms | raw=0a...")
 
 SM1 (Connection/Supervision) and SM2 (Alarm Events) log all transitions via helper methods:
 
+**Rules:** one INFO line per SM1 transition (dedicated message when it exists, else the generic `Supervision : {ancien libellé} → {nouveau libellé}` with French state labels); a retried transport error is a WARNING, a lost state or an impossible send is an ERROR; strike 3 is ERROR once, then WARNING; the ring buffer level equals the logger level. All SM1/SM2 INFO/WARNING/ERROR lines go through `_log_sm1_supervision()` / `_log_sm1_event()` and `_log_sm2_event()` / `_log_sm2_line()`.
+
 ### SM1 Transitions
 
 | Transition | Level | French Message | DEBUG Detail |
 |---|---|---|---|
-| INIT→HEALTHY (first ACK) | INFO | "Connexion à la centrale établie" | `SM1: INIT→HEALTHY \| seq=001 strike=0 \| ACK...` |
+| INIT→HEALTHY (first ACK) | INFO | "Connexion à la télésurveillance établie" | `SM1: INIT→HEALTHY \| seq=001 strike=0 \| ACK...` |
 | HEALTHY→DEGRADED (strike 1) | WARNING | "Timeout supervision (strike 1/3) — nouvelle tentative" | `SM1: HEALTHY→DEGRADED \| seq=012 strike=1 elapsed=45s` |
 | DEGRADED→HEALTHY (recovery) | INFO | "Supervision rétablie après 2 timeout(s)" | `SM1: DEGRADED→HEALTHY \| prev_strike=2 \| ACK...` |
-| TCP drop → TCP_RECONNECTING | WARNING | "Connexion TCP perdue — tentative de reconnexion" | `SM1: →TCP_RECONNECTING \| errno=104 csr=192.168.1.1:5000` |
-| NO_NETWORK (terminal) | ERROR | "Réseau injoignable après 3 tentatives — arrêt du daemon" | `SM1: →NO_NETWORK \| total_attempts=3 csr=192.168.1.1:5000` |
+| Strike 3 (T3 just fired) | ERROR | "CRITIQUE — Supervision perdue — 3 tentatives sans réponse (T3 notification envoyée)" | `Supervision timeout: ... strike=3 ... t3_fired=True` |
+| Strike 3 (later cycles) | WARNING | "Supervision toujours absente — en attente de rétablissement" | `Supervision timeout: ... t3_fired=False` |
+| Transport error, retried | WARNING | "Timeout supervision (strike 1/3) — erreur réseau, nouvelle tentative" | `SM1: supervision send failed \| cause=...` |
+| TCP drop → TCP_RECONNECTING | WARNING | "Connexion TCP perdue — tentative de reconnexion (depuis état Connexion OK)" | `SM1: →TCP_RECONNECTING \| errno=104 csr=192.168.1.1:5000` |
+| NO_NETWORK (terminal) | ERROR | "CRITIQUE — Réseau injoignable après 3 tentatives — arrêt du démon" | `SM1: →NO_NETWORK \| total_attempts=3 csr=192.168.1.1:5000` |
 
 ### SM2 Transitions
 
 | Transition | Level | French Message | DEBUG Detail |
 |---|---|---|---|
+| [*]→IDLE (daemon start) | INFO | "En attente d'événements alarme" (`SM2_IDLE`) | `SM2 idle: queue=empty` |
 | IDLE→PENDING (alarm rcvd) | INFO | "Alarme intrusion reçue (zone: Salon) — transmission en cours" | `SM2: IDLE→PENDING \| event=BA zone=Salon seq=007 retries_left=3` |
-| PENDING→CONFIRMED (ACK) | INFO | "Centrale confirmée — alarme intrusion transmise (zone: Salon)" | `SM2: PENDING→CONFIRMED \| seq=007 elapsed=456ms \| ACK...` |
-| PENDING→FAILED (retries exhausted) | ERROR | "Alarme incendie non transmise après 3 tentatives (zone: Kitchen)" | `SM2: PENDING→FAILED \| seq=008 retries_exhausted=3` |
+| PENDING→CONFIRMED (ACK) | INFO | "Confirmation télésurveillance: alarme intrusion transmise (zone: Salon)" | `SM2: PENDING→CONFIRMED \| seq=007 elapsed=456ms \| ACK...` |
+| PENDING→PENDING (NAK, immediate re-send) | WARNING | "NAK de la télésurveillance — renvoi immédiat avec horodatage mis à jour (tentative 1/3)" (`SM2_NAK_RETRY`) | `SM2 nak_retry: zone=Salon, sia=BA, attempt=1, elapsed=0.00s` |
+| Media refused (alarm still sent) | WARNING | "Média refusé — alarme transmise sans média : {reason}" (`SM2_MEDIA_REFUSED`) | `SM2 media_refused: cause=...` |
+| PENDING→FAILED (retries exhausted) | ERROR | "CRITIQUE — Alarme incendie non transmise après 3 tentatives (zone: Kitchen)" | `SM2: PENDING→FAILED \| seq=008 retries_exhausted=3` |
 
 ---
 

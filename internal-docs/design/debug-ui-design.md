@@ -56,7 +56,7 @@ The `supervision_label` string is displayed inline next to the badge dot.
 <!-- Rendered example -->
 <div id="siaDC09_statusBadge">
   <span class="badge badge-lg" id="siaDC09_badgeDot">●</span>
-  <span id="siaDC09_badgeLabel">Connexion à la centrale établie</span>
+  <span id="siaDC09_badgeLabel">Connexion à la télésurveillance établie</span>
 </div>
 ```
 

@@ -293,3 +293,7 @@ level2/level3 tests + golden fixture + harness. This closes the 4-group review o
 - source_plan: `_bmad-output/initiative-my-project/epic-18-ftps-alarm-media-upload/story-18-16-manual-alarm-event-as-the-single-media-source-one-entr-plan.md`
   summary: The pre-capture WARNING compares the daemon clock (taken after the create POST returns) with the `start_time` of Frigate; a clock gap or a slow response over 1 s gives a false or missed WARNING.
   evidence: Unverified medium. Settle by comparing the daemon time at the create response with the creation epoch in the event id on test-frigate, over several runs.
+
+- source_plan: `_bmad-output/initiative-my-project/plan-sm-log-messages.md`
+  summary: Internal daemon error lines stay in English and bypass the helpers: "Error logging SM1 supervision event", "Error logging SM2 event", and the on_stop warnings (STOPPED push failed, tasks did not complete, transport close OSError).
+  evidence: Pre-existing, outside the SM1/SM2 state-machine messages of the plan; they report daemon-internal failures. Low: users rarely meet them.
