@@ -55,7 +55,7 @@ INFO:  Connexion à la télésurveillance établie
 DEBUG: SM1: INIT→HEALTHY | seq=001 strike=0 | ACK: seq=001 crc_format=hex raw=0a303030390030303222...
 
 INFO:  Alarme intrusion envoyée vers la télésurveillance (zone: Salon)
-DEBUG: [→ CSR] SIA-DCS | acct=ABC123 seq=007 event=BA zone=Salon ts_sia=14:32:11,03-06-2026 | raw=0a30...
+DEBUG: [→ CSR] SIA-DCS | acct=******* seq=007 event=BA zone=Salon ts_sia=14:32:11,03-06-2026 | raw=0a30...
 
 WARNING: Timeout supervision (strike 1/3) — nouvelle tentative
 DEBUG:   SM1: HEALTHY→DEGRADED | seq=012 strike=1 elapsed=45000ms | no response
@@ -67,7 +67,7 @@ Used in DEBUG companion lines for send/receive events.
 
 **Send format:**
 ```
-[→ CSR] {type} | acct={account} seq={n} event={code} zone={zone} ts_sia={ts} | raw={hex}
+[→ CSR] {type} | acct=******* seq={n} event={code} zone={zone} ts_sia={ts} | raw={hex}
 ```
 
 **Receive format:**
@@ -139,6 +139,23 @@ Every transition produces an INFO/WARNING/ERROR line (human-friendly) and a DEBU
 > - Other SM1 lines: `SM1_RP_CONFIRMED` (INFO), `SM1_SUPERVISION_DISABLED` (INFO),
 >   `SM1_NAK_RESEND` (WARNING), NAK timestamp ignored (WARNING).
 > - The ring buffer entry has the same level as the logger line.
+> - DEBUG column: the lines above show the intended content. The implemented DEBUG lines are
+>   `SM1 {event}: key=value ...` (e.g. `SM1 tcp_probe_timeout: attempt=1 max=6 seconds=5.0`) and
+>   `SM2 {transition}: ...`, always English.
+
+**Other SM1 lines** (all through `_log_sm1_event()` / `_log_sm1_supervision()`):
+
+| Event | Level | Log line (French) |
+|---|---|---|
+| Parseable NAK (`SM1_NAK_TIMESTAMP`) | `WARNING` | `NAK supervision (strike {n}/3) — trame refusée par la télésurveillance` |
+| Unparseable NAK (`SM1_NAK_BAD`) | `WARNING` | `Réponse invalide de la télésurveillance — NAK non décodable (strike {n}/3)` |
+| DUH (`SM1_DUH`) | `ERROR` | `DUH de la télésurveillance (strike {n}/3) — trame reçue mais non traitée, pas de renvoi` |
+| NAK re-send (`SM1_NAK_RESEND`) | `WARNING` | `NAK supervision — renvoi immédiat avec horodatage mis à jour ({n}/{max})` |
+| NAK timestamp too far / unusable (`SM1_NAK_TS_TOO_FAR`, `SM1_NAK_TS_MISSING`) | `WARNING` | `Horodatage du NAK … — ignoré, renvoi avec l'heure UTC courante` / `NAK sans horodatage exploitable — …` |
+| Transport error, supervision or RP (`SM1_TIMEOUT_NETWORK`, `SM1_TIMEOUT_STARTUP_NETWORK`, `SM1_RP_TIMEOUT_NETWORK`) | `WARNING` | strike line with `erreur réseau, nouvelle tentative` |
+| Probe timeout (`SM1_TCP_PROBE_TIMEOUT`) | `WARNING` | `Reconnexion TCP {a}/{max} : délai dépassé ({s} s)` |
+| Supervision / RP frame not built (`SM1_ENCODE_ERROR`, `SM1_RP_ENCODE_ERROR`) | `ERROR` | `Trame de supervision non construite : {error}` / `Trame de test cyclique (RP) non construite : {error}` |
+| Key rejected at start (`SM1_KEY_REJECTED`) | `ERROR` | `Chiffrement activé mais clé rejetée : {reason} — aucune trame ne sera envoyée` |
 
 > **Note:** Routine supervision ACK cycles (SM1=HEALTHY, no state change) are logged at
 > DEBUG only — no INFO line. This prevents flooding the log at normal operation.
@@ -170,6 +187,10 @@ Every transition produces an INFO/WARNING/ERROR line (human-friendly) and a DEBU
 | | | `DEBUG` | `SM2: PENDING→FAILED \| seq={n} cause=nak_received \| NAK: raw={hex}` |
 | `PENDING → FAILED` | SM1 → NO_NETWORK (event in queue, daemon stopping) | `ERROR` | `CRITIQUE — Alarme {type} non transmise — réseau inaccessible (zone: {zone})` |
 | | | `DEBUG` | `SM2: PENDING→FAILED \| cause=no_network \| event dropped, daemon stopping` |
+| `PENDING → FAILED` | DUH received (`SM2_FAILED_DUH`) | `ERROR` | `DUH de la télésurveillance — alarme {type} refusée, pas de renvoi (zone: {zone})` |
+| | | `DEBUG` | `SM2: PENDING→FAILED \| seq={n} cause=duh \| raw={hex}` |
+| `PENDING → FAILED` | Encryption key invalid (`SM2_FAILED_CONFIG`) | `ERROR` | `Alarme {type} non transmise — clé de chiffrement invalide (zone: {zone})` |
+| | | `DEBUG` | `SM2: PENDING→FAILED \| cause=config_error` |
 | `CONFIRMED → PENDING` | Next event dequeued | _(same as `IDLE → PENDING`)_ | See 'received' trigger in helper below |
 | `FAILED → PENDING` | Next event dequeued | _(same as `IDLE → PENDING`)_ | See 'received' trigger in helper below |
 
