@@ -1,6 +1,12 @@
 # Changelog plugin Télésurveillance SIA DC-09
 
 
+# Version 1.0.1 (beta)
+
+- **Log du démon plus lisible** : messages en français, une ligne à chaque changement d'état de la supervision, avertissements et erreurs mieux distingués.
+- **Numéro de compte masqué** dans le log du démon (remplacé par des étoiles), pour pouvoir partager un log sans l'exposer.
+- Aucun changement de fonctionnement : pas de migration ; redémarrez le démon après la mise à jour et vérifiez dans le log la ligne `Démon SIA DC-09 version 1.0.1`.
+
 # Version 1.0.0 (stable)
 
 Première version stable : mêmes fonctions que la 0.2.0 (beta), sans changement de fonctionnement.
