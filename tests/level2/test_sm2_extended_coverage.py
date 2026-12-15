@@ -16,6 +16,7 @@ Test organization:
 """
 
 import asyncio
+import logging
 import pytest
 from resources.siadc09d.sia_transport import SIATransportResult
 from tests.conftest import make_daemon_preset
@@ -505,7 +506,7 @@ class TestLoggingQuality:
         """Test: CONFIRMED transition logs exact French message from messages.py.
 
         Expected result:
-        - logger.info called with message containing 'Centrale confirmée'
+        - logger.info called with message containing 'Confirmation télésurveillance'
         """
         from resources.siadc09d import messages
 
@@ -517,8 +518,8 @@ class TestLoggingQuality:
 
         # Assert: exact French phrase from messages.SM2_CONFIRMED
         info_calls = [str(c) for c in daemon._logger.info.call_args_list]
-        assert any("Centrale confirmée" in c for c in info_calls), (
-            f"Expected 'Centrale confirmée' in INFO log. Got: {info_calls}"
+        assert any("Confirmation télésurveillance" in c for c in info_calls), (
+            f"Expected 'Confirmation télésurveillance' in INFO log. Got: {info_calls}"
         )
 
     @pytest.mark.asyncio
@@ -526,7 +527,8 @@ class TestLoggingQuality:
         """Test: failed_nak transition logs exact French message from messages.py.
 
         Expected result:
-        - logger.info called with message containing 'Réponse inattendue de la centrale'
+        - logger.error called with message containing 'Réponse inattendue de la télésurveillance'
+        - nothing at INFO: a failed alarm is not routine
         """
         ctx = SM2LogCtx(
             zone="Salon", sia_code="FA",
@@ -534,17 +536,57 @@ class TestLoggingQuality:
         )
         await daemon._log_sm2_event("failed_nak", ctx)
 
-        info_calls = [str(c) for c in daemon._logger.info.call_args_list]
-        assert any("Réponse inattendue" in c for c in info_calls), (
-            f"Expected 'Réponse inattendue' in INFO log. Got: {info_calls}"
+        error_calls = [str(c) for c in daemon._logger.error.call_args_list]
+        # Expected: the failure is logged at ERROR with the French message
+        assert any("Réponse inattendue" in c for c in error_calls), (
+            f"Expected 'Réponse inattendue' in ERROR log. Got: {error_calls}"
         )
+        # Expected: no INFO line for a failure
+        daemon._logger.info.assert_not_called()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("transition", [
+        "failed_max_retries", "failed_duh", "failed_no_network", "failed_config",
+    ])
+    async def test_every_failed_transition_logs_error(self, daemon, transition, caplog):
+        """Test: every terminal SM2 failure is logged at ERROR, never INFO.
+
+        Expected result:
+        - one ERROR record, no INFO and no WARNING record (caplog)
+        """
+        caplog.set_level(logging.DEBUG)
+        daemon._logger = logging.getLogger("siadc09d.test_sm2")
+        daemon._send_callback = AsyncMock()
+        ctx = SM2LogCtx(zone="Salon", sia_code="FA", attempt=3, elapsed=0.5, state_change=True)
+        await daemon._log_sm2_event(transition, ctx)
+
+        levels = [r.levelname for r in caplog.records if r.levelname != "DEBUG"]
+        # Expected: exactly one ERROR for the terminal failure, neither INFO nor WARNING
+        assert levels == ["ERROR"]
+
+    @pytest.mark.asyncio
+    async def test_nak_retry_logs_warning(self, daemon, caplog):
+        """Test: a NAK-triggered immediate re-send is logged at WARNING.
+
+        Expected result:
+        - one WARNING record and no INFO record (caplog)
+        """
+        caplog.set_level(logging.DEBUG)
+        daemon._logger = logging.getLogger("siadc09d.test_sm2")
+        daemon._send_callback = AsyncMock()
+        ctx = SM2LogCtx(zone="Salon", sia_code="FA", attempt=1, elapsed=0.5, state_change=False)
+        await daemon._log_sm2_event("nak_retry", ctx)
+
+        levels = [r.levelname for r in caplog.records if r.levelname != "DEBUG"]
+        # Expected: one WARNING for a failed attempt that will be retried, no INFO line
+        assert levels == ["WARNING"]
 
     @pytest.mark.asyncio
     async def test_timeout_retry_logs_attempt_number(self, daemon):
         """Test: failed_timeout transition logs attempt number in French message.
 
         Expected result:
-        - logger.info called with message containing retry attempt number
+        - logger.warning called with message containing retry attempt number
         """
         ctx = SM2LogCtx(
             zone="Bureau", sia_code="PA",
@@ -552,10 +594,11 @@ class TestLoggingQuality:
         )
         await daemon._log_sm2_event("failed_timeout", ctx)
 
-        info_calls = [str(c) for c in daemon._logger.info.call_args_list]
-        # SM2_RETRY format: "Pas de réponse de la centrale — tentative {attempt}/{max}"
-        assert any("tentative" in c for c in info_calls), (
-            f"Expected 'tentative' in INFO log for retry. Got: {info_calls}"
+        warning_calls = [str(c) for c in daemon._logger.warning.call_args_list]
+        # SM2_RETRY format: "Pas de réponse de la télésurveillance — tentative {attempt}/{max}"
+        # Expected: the unanswered attempt is a WARNING
+        assert any("tentative" in c for c in warning_calls), (
+            f"Expected 'tentative' in WARNING log for retry. Got: {warning_calls}"
         )
 
     @pytest.mark.asyncio

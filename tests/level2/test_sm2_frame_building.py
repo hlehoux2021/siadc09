@@ -14,6 +14,7 @@ Reference: resources/siadc09d/sia_protocol.py::encode_message()
 """
 
 import asyncio
+import json
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -399,7 +400,7 @@ async def test_frame_media_single_tag_mixed_formats_sent_without_media(caplog):
     A single-tag request with mixed formats must not lose the alarm.
 
     Expected result:
-    - frame still sent, no U/V tag, error logged
+    - frame still sent, no U/V tag, WARNING logged with ring buffer level warning
     """
     daemon, captured = _make_daemon_with_frame_capture()
     event = EventItem(
@@ -411,8 +412,12 @@ async def test_frame_media_single_tag_mixed_formats_sent_without_media(caplog):
     frame_str = captured[0].decode('windows-1252', errors='replace')
     # Assert: alarm sent without media
     assert 'http://h/' not in frame_str
-    # Assert: error logged
-    assert 'Media refused' in caplog.text
+    refused = [r for r in caplog.records if 'Média refusé' in r.getMessage()]
+    # Assert: one WARNING line (not ERROR: the alarm itself was sent)
+    assert [r.levelname for r in refused] == ['WARNING']
+    # Assert: ring buffer entry has the same level
+    assert [e['level'] for e in json.loads(daemon._ring_buffer.to_json())
+            if 'Média refusé' in e['message']] == ['warning']
 
 
 @pytest.mark.asyncio

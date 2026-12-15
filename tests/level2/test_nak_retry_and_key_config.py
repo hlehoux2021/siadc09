@@ -189,7 +189,7 @@ class TestEventNakRetry:
         # Assert: confirmed on the re-send
         assert result == SM2State.CONFIRMED
         # Assert: the insane timestamp is reported
-        assert any("more than 24 h" in r.getMessage() for r in caplog.records)
+        assert any("plus de 24 h" in r.getMessage() for r in caplog.records)
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(

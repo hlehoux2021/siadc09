@@ -64,15 +64,44 @@ from .messages import (
     FTPS_UPLOAD_FAILED_TITLE,
     FTPS_UPLOAD_FAILED_VIDEO,
     FTPS_UPLOAD_FAILED_VIDEO_TITLE,
+    SM1_CONFIG_ERROR_FR,
+    SM1_CONNECTED,
     SM1_DEGRADED_1_2_FR,
     SM1_DEGRADED_3_FR,
     SM1_DEGRADED_DUH_FR,
     SM1_DUH,
+    SM1_ENCODE_ERROR,
     SM1_HEALTHY_FR,
     SM1_INITIALIZING_FR,
-    SM1_TCP_RECONNECTING_FR,
+    SM1_KEY_REJECTED,
+    SM1_LOST,
+    SM1_NAK_BAD,
+    SM1_NAK_RESEND,
+    SM1_NAK_TIMESTAMP,
+    SM1_NAK_TS_MISSING,
+    SM1_NAK_TS_TOO_FAR,
+    SM1_NO_NETWORK,
     SM1_NO_NETWORK_FR,
-    SM1_CONFIG_ERROR_FR,
+    SM1_RECOVERED,
+    SM1_RP_CONFIRMED,
+    SM1_RP_ENCODE_ERROR,
+    SM1_RP_TIMEOUT_NETWORK,
+    SM1_STARTING,
+    SM1_STATE_CHANGE,
+    SM1_STILL_ABSENT,
+    SM1_SUPERVISION_DISABLED,
+    SM1_TCP_DROP,
+    SM1_TCP_PROBE_TIMEOUT,
+    SM1_TCP_RECONNECTED,
+    SM1_TCP_RECONNECTING_FR,
+    SM1_TCP_RECONNECT_FAIL_1,
+    SM1_TIMEOUT_NETWORK,
+    SM1_TIMEOUT_STARTUP,
+    SM1_TIMEOUT_STARTUP_NETWORK,
+    SM1_TIMEOUT_WARNING,
+    SM2_ENCODE_ERROR,
+    SM2_IDLE,
+    SM2_MEDIA_REFUSED,
 )
 from .frigate_prefetch import (
     ClipFetchError,
@@ -136,7 +165,12 @@ class SM1AckLogCtx(TypedDict):
     prev_strike: int  # Strike counter before this ACK
 
 
-class SM1TimeoutLogCtx(TypedDict):
+class _SM1TimeoutCause(TypedDict, total=False):
+    """Optional key of SM1TimeoutLogCtx (Python 3.10 has no NotRequired)."""
+    cause: Literal["transport_error", "rp_transport_error"]  # network failure, not a silent timeout
+
+
+class SM1TimeoutLogCtx(_SM1TimeoutCause):
     """Logging context for timeout."""
     seq: int  # Sequence number that timed out
     elapsed_ms: float  # Time elapsed since send
@@ -186,7 +220,12 @@ class SM2State(Enum):
 SiaEventCode = Literal['BA', 'FA', 'PA', 'BC', 'OP', 'CL']
 
 
-class SM2LogCtx(TypedDict):
+class _SM2MaxRetries(TypedDict, total=False):
+    """Optional key of SM2LogCtx (Python 3.10 has no NotRequired)."""
+    max_retries: int  # Configured retry budget of _send_with_retry; default MAX_RETRY_DEFAULT
+
+
+class SM2LogCtx(_SM2MaxRetries):
     """Logging context for SM2 state transitions.
 
     Used by _log_sm2_event() to provide structured logging context.
@@ -570,7 +609,7 @@ class SIADaemon(BaseDaemon):
         self._event_created_at: dict[str, float] = {}
         self._logger = logging.getLogger(__name__)
         if preset.encryption_enabled and _enc_key_error is not None:
-            self._logger.error(f"Encryption enabled but key rejected: {_enc_key_error} — nothing will be sent")
+            self._log_sm1_event("key_rejected", reason=_enc_key_error)
         # Epic 18 (18.2): FTPS media upload keys, passed by PHP like the encryption key.
         # The password stays inside FtpsSettings (repr=False) and is never logged.
         self._ftps: FtpsSettings = self._read_ftps_settings(config)
@@ -1045,7 +1084,7 @@ class SIADaemon(BaseDaemon):
             except Exception as e:
                 self._logger.error(f"_dispatch_notify: error_update failed: {e!r}")
 
-    def _set_sm1_state(self, new_state: SM1State) -> None:
+    def _set_sm1_state(self, new_state: SM1State, *, dedicated_line: bool = False) -> None:
         """Set SM1 state and notify the queue consumer via _sm1_state_changed event.
 
         All SM1 state transitions MUST go through this method so that
@@ -1058,13 +1097,23 @@ class SIADaemon(BaseDaemon):
         transitions happen while the consumer is dispatching, the event stays
         set and the consumer can re-evaluate on its next gate pass.
 
+        One INFO line per transition: the generic ``state_change`` line is emitted
+        here unless the caller logs a dedicated message for that transition.
+
         Args:
             new_state: The new SM1State to transition to.
+            dedicated_line: True when the caller emits its own message for this transition.
 
         Reference: daemon-design.md Component 1 — queue consumer gate (H1 fix)
         """
+        previous_label = self._sm1_state_label(self._sm1_state)
+        previous_state = self._sm1_state
         self._sm1_state = new_state
         self._sm1_state_changed.set()
+        if new_state is not previous_state and not dedicated_line:
+            self._log_sm1_event(
+                "state_change", old=previous_label, new=self._sm1_state_label(new_state)
+            )
 
     def _track_task(self, coro: Coroutine[Any, Any, Any], *, name: str) -> asyncio.Task:
         """Create a tracked asyncio.Task from a coroutine.
@@ -1240,20 +1289,24 @@ class SIADaemon(BaseDaemon):
 
         Reference: supervision-design.md SM1 state → INFO command mapping
         """
-        if self._sm1_state == SM1State.INITIALIZING:
+        return self._sm1_state_label(self._sm1_state)
+
+    def _sm1_state_label(self, state: SM1State) -> str:
+        """Return the French label of an SM1 state (strike counter read for DEGRADED)."""
+        if state == SM1State.INITIALIZING:
             return SM1_INITIALIZING_FR  # "Connexion en cours d'initialisation"
-        elif self._sm1_state == SM1State.HEALTHY:
+        elif state == SM1State.HEALTHY:
             return SM1_HEALTHY_FR  # "Connexion OK"
-        elif self._sm1_state == SM1State.DEGRADED:
+        elif state == SM1State.DEGRADED:
             if self._strike_counter >= 3:
                 return SM1_DEGRADED_3_FR  # "Connexion perdue"
             else:
                 # "Connexion dégradée (N/3)" — replace N with current strike
                 template = SM1_DEGRADED_DUH_FR if self._last_strike_was_duh else SM1_DEGRADED_1_2_FR
                 return template.format(self._strike_counter)
-        elif self._sm1_state == SM1State.TCP_RECONNECTING:
+        elif state == SM1State.TCP_RECONNECTING:
             return SM1_TCP_RECONNECTING_FR  # "Tentative de reconnexion en cours"
-        elif self._sm1_state == SM1State.CONFIG_ERROR:
+        elif state == SM1State.CONFIG_ERROR:
             return SM1_CONFIG_ERROR_FR  # "Clé de chiffrement invalide"
         else:  # NO_NETWORK
             return SM1_NO_NETWORK_FR  # "Hors Réseau"
@@ -1280,7 +1333,7 @@ class SIADaemon(BaseDaemon):
         Reference: supervision-design.md ADR-11, daemon-design.md Component 1
         """
         # Any strike level >= 1 transitions to DEGRADED
-        self._set_sm1_state(SM1State.DEGRADED)
+        self._set_sm1_state(SM1State.DEGRADED, dedicated_line=True)  # timeout/NAK line follows
 
         t3_just_fired = False
 
@@ -1291,7 +1344,7 @@ class SIADaemon(BaseDaemon):
                 # (TCP connection may be in half-open state, blocking indefinitely)
                 # Transition to TCP_RECONNECTING and start reconnect loop (D-3 guard:
                 # only spawn if no loop already running — prevents dual-task race).
-                self._set_sm1_state(SM1State.TCP_RECONNECTING)
+                self._set_sm1_state(SM1State.TCP_RECONNECTING, dedicated_line=True)  # SM1_LOST follows
                 if not any(t.get_name() == "tcp_reconnect_loop" for t in self._tasks):
                     self._track_task(self._tcp_reconnect_loop(), name="tcp_reconnect_loop")
 
@@ -1327,17 +1380,11 @@ class SIADaemon(BaseDaemon):
 
         Reference: story 1-5 AC3
         """
-        self._set_sm1_state(SM1State.CONFIG_ERROR)
+        self._set_sm1_state(SM1State.CONFIG_ERROR, dedicated_line=True)  # key_invalid line follows
         if self._encryption_config_notified:
             return
         self._encryption_config_notified = True
-        self._logger.error(ENCRYPTION_KEY_INVALID)
-        self._ring_buffer.push_supervision_entry(
-            level="error",
-            message=ENCRYPTION_KEY_INVALID,
-            context={"account": self._account},
-            is_routine=False,
-        )
+        self._log_sm1_event("key_invalid")
         try:
             await self._send_callback({
                 "type": "message_center",
@@ -1369,14 +1416,11 @@ class SIADaemon(BaseDaemon):
         try:
             nak_ts = parse_nak_timestamp(raw_nak or b"")
         except ValueError:
-            self._logger.warning("NAK without a usable timestamp — re-send with the current UTC time")
+            self._log_sm1_event("nak_ts_missing")
             return timedelta(0)
         offset = nak_ts - now
         if abs(offset) > NAK_TIMESTAMP_SANITY:
-            self._logger.warning(
-                f"NAK timestamp {nak_ts.isoformat()} is more than 24 h from local UTC — "
-                f"ignored, re-send with the current UTC time"
-            )
+            self._log_sm1_event("nak_ts_too_far", nak_ts=nak_ts.isoformat())
             return timedelta(0)
         return offset
 
@@ -1477,7 +1521,7 @@ class SIADaemon(BaseDaemon):
                 )
                 wire_seq = parse_frame_header(frame)[1]
             except (SIAProtocolError, AESEncryptionError, AESKeyError) as e:
-                self._logger.error(f"Failed to encode supervision NULL frame: {e}")
+                self._log_sm1_event("encode_error", error=str(e))
                 return
 
             # Send frame and measure elapsed time
@@ -1487,8 +1531,10 @@ class SIADaemon(BaseDaemon):
             except asyncio.CancelledError:
                 raise  # never swallow cancellation (daemon-design.md § CancelledError safety rule)
             except SIATransportError as e:
-                self._logger.error(f"Transport error sending supervision: {e!r}")
-                await self._handle_supervision_timeout((time.monotonic() - send_start) * 1000)
+                self._logger.debug(f"SM1: supervision send failed | cause={e!r}")
+                await self._handle_supervision_timeout(
+                    (time.monotonic() - send_start) * 1000, cause="transport_error"
+                )
                 await self._update_supervision_commands()
                 return
 
@@ -1496,10 +1542,7 @@ class SIADaemon(BaseDaemon):
             if result['status'] != "nak" or attempt == SUPERVISION_NAK_RESENDS:
                 break
             nak_offset = self._nak_offset(result['raw_nak'])
-            self._logger.info(
-                f"NAK supervision — renvoi immédiat avec horodatage mis à jour "
-                f"({attempt + 1}/{SUPERVISION_NAK_RESENDS})"
-            )
+            self._log_sm1_event("nak_resend", attempt=attempt + 1, max=SUPERVISION_NAK_RESENDS)
 
         # Route response to appropriate handler
         status: Literal['ack', 'nak', 'duh', 'timeout', 'tcp_drop'] = result['status']
@@ -1552,10 +1595,19 @@ class SIADaemon(BaseDaemon):
             The strike counter value before the reset.
         """
         prev_strike = self._strike_counter
+        prev_state = self._sm1_state
         self._strike_counter = 0
         self._last_strike_was_duh = False
         self._sm1_t3_fired = False
-        self._set_sm1_state(SM1State.HEALTHY)
+        # One INFO line per transition: recovery or first connection, never both.
+        if prev_strike > 0:
+            self._set_sm1_state(SM1State.HEALTHY, dedicated_line=True)
+            self._log_sm1_event("recovered", prev_strike=prev_strike)
+        elif prev_state is SM1State.INITIALIZING:
+            self._set_sm1_state(SM1State.HEALTHY, dedicated_line=True)
+            self._log_sm1_event("connected")
+        else:
+            self._set_sm1_state(SM1State.HEALTHY)
         self._last_supervision_ack = datetime.now(timezone.utc)
 
         # Emit resolve_t1 when recovering from degraded state (clears T1 errors on PHP side).
@@ -1703,11 +1755,16 @@ class SIADaemon(BaseDaemon):
         }
         await self._log_sm1_supervision("duh", ctx)
 
-    async def _handle_supervision_timeout(self, elapsed_ms: float) -> None:
+    async def _handle_supervision_timeout(
+        self,
+        elapsed_ms: float,
+        cause: Literal["transport_error", "rp_transport_error"] | None = None,
+    ) -> None:
         """Handle timeout: increment strike, dispatch T1/T3, log.
 
         Args:
             elapsed_ms: Time elapsed since send (reached supervision_interval timeout)
+            cause: Set when the send failed at transport level (network error line, not a silent timeout)
 
         Actions:
             - Increment strike: _strike_counter = min(_strike_counter + 1, 3)
@@ -1744,6 +1801,8 @@ class SIADaemon(BaseDaemon):
             "prev_state": prev_state,
             "t3_just_fired": t3_just_fired,
         }
+        if cause is not None:
+            ctx["cause"] = cause
 
         # Log supervision event (immediate, not throttled)
         await self._log_sm1_supervision("timeout", ctx)
@@ -1770,9 +1829,10 @@ class SIADaemon(BaseDaemon):
                 f"TCP drop ignored: SM1 already {self._sm1_state.name}"
             )
             return
-        self._set_sm1_state(SM1State.TCP_RECONNECTING)
+        prev_label = self._sm1_state_label(self._sm1_state)
+        self._set_sm1_state(SM1State.TCP_RECONNECTING, dedicated_line=True)
         self._track_task(self._tcp_reconnect_loop(), name="tcp_reconnect_loop")
-        self._logger.warning("TCP connection dropped by OS, initiating reconnect")
+        self._log_sm1_event("tcp_drop", prev_state=prev_label)
 
     async def _tcp_reconnect_loop(self) -> None:
         """TCP reconnect loop with backoff and permanent failure detection.
@@ -1830,33 +1890,29 @@ class SIADaemon(BaseDaemon):
                 self._strike_counter = 0
                 self._last_strike_was_duh = False
                 self._sm1_t3_fired = False
-                self._set_sm1_state(SM1State.INITIALIZING)
-                self._logger.info("TCP reconnect successful, returning to INITIALIZING")
+                self._set_sm1_state(SM1State.INITIALIZING, dedicated_line=True)
+                self._log_sm1_event("tcp_reconnected")
                 return
 
             except asyncio.CancelledError:
                 raise  # propagate task cancellation (daemon-design.md § CancelledError safety rule)
             except asyncio.TimeoutError:
-                self._logger.warning(
-                    f"TCP reconnect probe {attempt}/{max_attempts} timed out "
-                    f"({self._preset.connect_timeout_s}s)"
+                self._log_sm1_event(
+                    "tcp_probe_timeout", attempt=attempt, max=max_attempts,
+                    seconds=self._preset.connect_timeout_s,
                 )
             except OSError as e:
-                self._logger.warning(
-                    f"TCP reconnect probe {attempt}/{max_attempts} failed: {e!r}"
-                )
+                self._log_sm1_event("tcp_probe_fail", attempt=attempt, max=max_attempts, error=str(e) or repr(e))
 
         # Permanent failure after max attempts
-        self._set_sm1_state(SM1State.NO_NETWORK)
+        self._set_sm1_state(SM1State.NO_NETWORK, dedicated_line=True)
         self._notify(ErrorCode.TRANSPORT_PERMANENT, TransportPermanentCtx(
             reason="tcp_max_retries_exceeded",
             transport="tcp",
             error_details=f"Max reconnect attempts ({max_attempts}) exceeded",
             retry_count=max_attempts,
         ))
-        self._logger.error(
-            f"TCP reconnect failed after {max_attempts} attempts, transitioning to NO_NETWORK"
-        )
+        self._log_sm1_event("no_network", n=max_attempts)
 
         # Option A: hand the process back to Jeedom's watchdog for a clean restart.
         # BaseDaemon.stop() cancels every task except the caller, then run()'s finally
@@ -1868,9 +1924,58 @@ class SIADaemon(BaseDaemon):
         # Ref: daemon-design.md:589/616/677/684, error-handler-design.md, story 3-3 stub docstring.
         self._track_task(self.stop(), name="transport_permanent_stop")
 
+    def _log_sm1_event(self, event: str, **fields: Any) -> None:
+        """Emit one SM1 INFO/WARNING/ERROR line (French) + DEBUG line (English) + ring buffer entry.
+
+        Synchronous half of ``_log_sm1_supervision``: it covers every SM1 event that
+        carries no protocol dialog (state changes, recovery, NAK re-send, TCP drop and
+        probes, encode errors, key errors), so it can be called from synchronous code.
+        The ring buffer entry has the same level as the logger line.
+
+        Args:
+            event: Event key (see the table below).
+            **fields: Values formatted into the French text and the DEBUG line.
+
+        Raises:
+            ValueError: Unknown event key.
+        """
+        table: dict[str, tuple[str, str]] = {
+            "state_change": ("info", SM1_STATE_CHANGE),
+            "starting": ("info", SM1_STARTING),
+            "connected": ("info", SM1_CONNECTED),
+            "recovered": ("info", SM1_RECOVERED),
+            "rp_confirmed": ("info", SM1_RP_CONFIRMED),
+            "supervision_disabled": ("info", SM1_SUPERVISION_DISABLED),
+            "nak_resend": ("warning", SM1_NAK_RESEND),
+            "nak_ts_too_far": ("warning", SM1_NAK_TS_TOO_FAR),
+            "nak_ts_missing": ("warning", SM1_NAK_TS_MISSING),
+            "encode_error": ("error", SM1_ENCODE_ERROR),
+            "rp_encode_error": ("error", SM1_RP_ENCODE_ERROR),
+            "tcp_drop": ("warning", SM1_TCP_DROP),
+            "tcp_probe_timeout": ("warning", SM1_TCP_PROBE_TIMEOUT),
+            "tcp_probe_fail": ("warning", SM1_TCP_RECONNECT_FAIL_1),
+            "tcp_reconnected": ("info", SM1_TCP_RECONNECTED),
+            "no_network": ("error", SM1_NO_NETWORK),
+            "key_rejected": ("error", SM1_KEY_REJECTED),
+            "key_invalid": ("error", ENCRYPTION_KEY_INVALID),
+        }
+        if event not in table:
+            raise ValueError(f"unknown SM1 log event: {event}")
+        level, template = table[event]
+        message = template.format(**fields)
+        getattr(self._logger, level)(message)
+        detail = " ".join(f"{k}={v}" for k, v in fields.items())
+        self._logger.debug(f"SM1 {event}: {detail}" if detail else f"SM1 {event}")
+        self._ring_buffer.push_supervision_entry(
+            level=level,
+            message=message,
+            context={"account": self._account},
+            is_routine=False,
+        )
+
     async def _log_sm1_supervision(
         self,
-        event: Literal["ack", "timeout", "nak_timestamp", "nak_bad", "duh"],
+        event: Literal["ack", "timeout", "nak_timestamp", "nak_bad", "duh"] | str,
         ctx: SM1AckLogCtx | SM1TimeoutLogCtx | SM1NakLogCtx,
     ) -> None:
         """Log supervision event with dual-line pattern (French INFO + English DEBUG).
@@ -1881,20 +1986,24 @@ class SIADaemon(BaseDaemon):
         - Strikes, transitions, T1/T3: immediate (not throttled)
 
         Args:
-            event: Event type ('ack', 'timeout', 'nak_timestamp', 'nak_bad', 'duh')
+            event: Event type ('ack', 'timeout', 'nak_timestamp', 'nak_bad', 'duh'), or any
+                key handled by ``_log_sm1_event`` (then ``ctx`` holds its fields)
             ctx: Logging context (SM1AckLogCtx, SM1TimeoutLogCtx, or SM1NakLogCtx)
 
         Logging behavior per event:
             - 'ack': DEBUG only, no INFO (routine, throttled)
-            - 'timeout' @ strike=1: INFO (T1 fired) + DEBUG
-            - 'timeout' @ strike=2: INFO (impaired) + DEBUG
-            - 'timeout' @ strike=3: INFO (critical, T3 fired) + DEBUG
-            - 'nak_timestamp': DEBUG only (like timeout, treats NAK as timeout)
-            - 'nak_bad': DEBUG only (unparseable NAK)
+            - 'timeout' @ strike<3: WARNING + DEBUG
+            - 'timeout' @ strike=3, T3 just fired: ERROR + DEBUG
+            - 'timeout' @ strike=3, later cycles: WARNING "toujours absente" + DEBUG
+            - 'nak_timestamp': WARNING + DEBUG
+            - 'nak_bad': WARNING + DEBUG; 'duh': ERROR + DEBUG
 
         Reference: internal-docs/design/logging-design.md § SM1 Supervision Table (ADR-16)
         """
         try:
+            if event not in ("ack", "timeout", "nak_timestamp", "nak_bad", "duh"):
+                self._log_sm1_event(event, **cast(dict[str, Any], ctx))
+                return
             if event == "ack":
                 ack_ctx = cast(SM1AckLogCtx, ctx)
                 elapsed_s = ack_ctx["elapsed_ms"] / 1000
@@ -1928,12 +2037,24 @@ class SIADaemon(BaseDaemon):
                 t_ctx = cast(SM1TimeoutLogCtx, ctx)
                 strike = t_ctx["strike"]
                 elapsed_s = t_ctx["elapsed_ms"] / 1000
-                info_msg = (
-                    f"Supervision dégradée — tentative {strike}/3"
-                    if strike < 3
-                    else "Supervision perdue — intervention requise"
-                )
-                self._logger.info(info_msg)
+                cause = t_ctx.get("cause")
+                if strike < 3:
+                    level = "warning"
+                    startup = t_ctx["prev_state"] is SM1State.INITIALIZING
+                    if cause == "rp_transport_error":
+                        template = SM1_RP_TIMEOUT_NETWORK
+                    elif cause == "transport_error":
+                        template = SM1_TIMEOUT_STARTUP_NETWORK if startup else SM1_TIMEOUT_NETWORK
+                    else:
+                        template = SM1_TIMEOUT_STARTUP if startup else SM1_TIMEOUT_WARNING
+                    info_msg = template.format(strike=strike)
+                elif t_ctx["t3_just_fired"]:
+                    level = "error"  # T3 fires once: later cycles are WARNING
+                    info_msg = SM1_LOST
+                else:
+                    level = "warning"
+                    info_msg = SM1_STILL_ABSENT
+                getattr(self._logger, level)(info_msg)
                 self._logger.debug(
                     f"Supervision timeout: account={self._account}, "
                     f"seq={t_ctx['seq']}, strike={strike}, elapsed={elapsed_s:.2f}s, "
@@ -1941,7 +2062,7 @@ class SIADaemon(BaseDaemon):
                     f"t3_fired={t_ctx['t3_just_fired']}"
                 )
                 self._ring_buffer.push_supervision_entry(
-                    level="warning" if strike == 3 else "info",
+                    level=level,
                     message=info_msg,
                     context={"account": self._account, "seq": t_ctx["seq"], "strike": strike},
                     is_routine=False,
@@ -1964,8 +2085,8 @@ class SIADaemon(BaseDaemon):
                 n_ctx = cast(SM1NakLogCtx, ctx)
                 strike = n_ctx["strike"]
                 elapsed_s = n_ctx["elapsed_ms"] / 1000
-                info_msg = f"NAK supervision (strike {strike}/3) — trame refusée par la centrale"
-                self._logger.info(info_msg)
+                info_msg = SM1_NAK_TIMESTAMP.format(strike=strike)
+                self._logger.warning(info_msg)
                 self._logger.debug(
                     f"Supervision NAK (parseable): account={self._account}, "
                     f"seq={n_ctx['seq']}, strike={strike}, elapsed={elapsed_s:.2f}s, "
@@ -2001,7 +2122,7 @@ class SIADaemon(BaseDaemon):
                     # The CSR refuses the frame: a configuration error, not a transient warning.
                     self._logger.error(info_msg)
                 else:
-                    info_msg = f"Réponse invalide de la centrale — NAK non décodable (strike {strike}/3)"
+                    info_msg = SM1_NAK_BAD.format(strike=strike)
                     self._logger.warning(info_msg)
                 self._logger.debug(
                     f"Supervision {'DUH (refused)' if event == 'duh' else 'NAK (unparseable)'}: account={self._account}, "
@@ -2009,7 +2130,7 @@ class SIADaemon(BaseDaemon):
                     f"raw={n_ctx['raw_hex']}"
                 )
                 self._ring_buffer.push_supervision_entry(
-                    level="error",
+                    level="error" if event == "duh" else "warning",
                     message=info_msg,
                     context={"account": self._account, "seq": n_ctx["seq"], "strike": strike},
                     is_routine=False,
@@ -2071,6 +2192,17 @@ class SIADaemon(BaseDaemon):
         self._event_user_number = event_item.user_number
         self._event_attempt_count = 0
 
+        await self._log_sm2_event(
+            "event_received",
+            SM2LogCtx(
+                zone=event_item.zone,
+                sia_code=event_item.sia_code,
+                attempt=0,
+                elapsed=0.0,
+                state_change=True,
+            ),
+        )
+
         if self._encryption_config_error():
             return await self._fail_event_config(event_item, max_retries)
 
@@ -2086,9 +2218,14 @@ class SIADaemon(BaseDaemon):
         for attempt in range(max_retries + 1):
             self._event_attempt_count = attempt + 1
 
+            frame_not_built = False  # True: encode_error already logged the ERROR
             try:
                 # Build SIA-DCS message frame and send with timeout
-                frame = self._build_event_frame(event_item, seq=wire_seq, nak_offset=nak_offset)
+                try:
+                    frame = self._build_event_frame(event_item, seq=wire_seq, nak_offset=nak_offset)
+                except SIAProtocolError:
+                    frame_not_built = True
+                    raise
                 if wire_seq is None:
                     wire_seq = parse_frame_header(frame)[1]
                     self._sia_seq = int(wire_seq)  # traces/notifications = wire seq (AC4)
@@ -2134,7 +2271,8 @@ class SIADaemon(BaseDaemon):
                                 sia_code=event_item.sia_code,
                                 attempt=self._event_attempt_count,
                                 elapsed=0.0,
-                                state_change=False
+                                state_change=False,
+                                max_retries=max_retries,
                             ),
                             response_hex=_nak_hex,
                         )
@@ -2217,7 +2355,8 @@ class SIADaemon(BaseDaemon):
                                 sia_code=event_item.sia_code,
                                 attempt=self._event_attempt_count,
                                 elapsed=0.0,
-                                state_change=False
+                                state_change=False,
+                                max_retries=max_retries,
                             )
                         )
                         await asyncio.sleep(1.0)
@@ -2265,7 +2404,8 @@ class SIADaemon(BaseDaemon):
                             sia_code=event_item.sia_code,
                             attempt=self._event_attempt_count,
                             elapsed=0.0,
-                            state_change=False
+                            state_change=False,
+                            max_retries=max_retries,
                         )
                     )
                     await asyncio.sleep(1.0)
@@ -2302,19 +2442,20 @@ class SIADaemon(BaseDaemon):
                     return SM2State.FAILED
 
             except (SIAProtocolError, AESEncryptionError, AESKeyError) as e:
-                self._logger.error(f"Protocol/transport error in _send_with_retry: {e}")
+                self._logger.debug(f"SM2: send failed | cause={e!r}")
                 self._sm2_state = SM2State.FAILED
                 self._event_failure_reason = "no_response"
-                await self._log_sm2_event(
-                    "failed_max_retries",
-                    SM2LogCtx(
-                        zone=event_item.zone,
-                        sia_code=event_item.sia_code,
-                        attempt=self._event_attempt_count,
-                        elapsed=0.0,
-                        state_change=True
+                if not frame_not_built:  # else the encode_error ERROR is the only line
+                    await self._log_sm2_event(
+                        "failed_max_retries",
+                        SM2LogCtx(
+                            zone=event_item.zone,
+                            sia_code=event_item.sia_code,
+                            attempt=self._event_attempt_count,
+                            elapsed=0.0,
+                            state_change=True
+                        )
                     )
-                )
                 self._notify(
                     ErrorCode.EVENT_FAILED,
                     EventFailedCtx(
@@ -2461,7 +2602,7 @@ class SIADaemon(BaseDaemon):
                         event_item.media, event_item.media_single_tag
                     )
                 except ValueError as media_err:
-                    self._logger.error(f"Media refused, alarm sent without media: {media_err}")
+                    self._log_sm2_line("media_refused", detail=str(media_err))
                 else:
                     extended_data['media'] = event_item.media  # type: ignore[assignment]
                     extended_data['media_single_tag'] = event_item.media_single_tag  # type: ignore[assignment]
@@ -2497,10 +2638,11 @@ class SIADaemon(BaseDaemon):
 
             return frame
 
-        except SIAProtocolError:
+        except SIAProtocolError as e:
+            self._log_sm2_line("encode_error", detail=str(e))
             raise
         except (ValueError, AttributeError, AESEncryptionError, AESKeyError) as e:
-            self._logger.error(f"Error building event frame: {e!r}")
+            self._log_sm2_line("encode_error", detail=str(e))
             raise SIAProtocolError(f"Frame build failed: {e}") from e
 
     def _build_rp_frame(
@@ -2532,7 +2674,7 @@ class SIADaemon(BaseDaemon):
         except SIAProtocolError:
             raise
         except (ValueError, AttributeError, AESEncryptionError, AESKeyError) as e:
-            self._logger.error(f"Error building RP frame: {e!r}")
+            self._logger.debug(f"SM1: RP frame build failed | cause={e!r}")
             raise SIAProtocolError(f"RP frame build failed: {e}") from e
 
     def _note_rp_outcome(self, outcome: str) -> None:
@@ -2586,7 +2728,7 @@ class SIADaemon(BaseDaemon):
                 if wire_seq is None:
                     wire_seq = parse_frame_header(frame)[1]
             except (SIAProtocolError, AESEncryptionError, AESKeyError) as e:
-                self._logger.error(f"Failed to encode RP frame: {e}")
+                self._log_sm1_event("rp_encode_error", error=str(e))
                 return
 
             send_start = time.monotonic()
@@ -2595,9 +2737,11 @@ class SIADaemon(BaseDaemon):
             except asyncio.CancelledError:
                 raise  # never swallow cancellation (daemon-design.md § CancelledError safety rule)
             except (asyncio.TimeoutError, SIATransportError) as e:
-                self._logger.error(f"Transport error sending RP: {e!r}")
+                self._logger.debug(f"SM1: RP send failed | cause={e!r}")
                 self._note_rp_outcome("Sans réponse de la centrale")
-                await self._handle_supervision_timeout((time.monotonic() - send_start) * 1000)
+                await self._handle_supervision_timeout(
+                    (time.monotonic() - send_start) * 1000, cause="rp_transport_error"
+                )
                 await self._update_supervision_commands(with_rp_label=True)
                 return
 
@@ -2609,6 +2753,7 @@ class SIADaemon(BaseDaemon):
         status = result['status']
         if status == "ack":
             await self._refresh_sm1_on_ack()
+            self._log_sm1_event("rp_confirmed")
             self._logger.debug(f"RP ACKed (seq={wire_seq})")
             self._note_rp_outcome("Confirmé par la centrale")
             await self._update_supervision_commands(with_rp_label=True)
@@ -2627,11 +2772,42 @@ class SIADaemon(BaseDaemon):
             await self._handle_supervision_tcp_drop()
         await self._update_supervision_commands(with_rp_label=with_rp_label)
 
+    def _log_sm2_line(self, transition: str, detail: str = "") -> None:
+        """Emit an SM2 line that has no protocol dialog (idle, media refused, frame not built).
+
+        Synchronous half of ``_log_sm2_event``; logger level and ring buffer level agree.
+
+        Args:
+            transition: 'idle', 'media_refused' or 'encode_error'.
+            detail: Cause, interpolated in the French text and the DEBUG line.
+
+        Raises:
+            ValueError: Unknown transition.
+        """
+        table: dict[str, tuple[str, str]] = {
+            "idle": ("info", SM2_IDLE),
+            "media_refused": ("warning", SM2_MEDIA_REFUSED),
+            "encode_error": ("error", SM2_ENCODE_ERROR),
+        }
+        if transition not in table:
+            raise ValueError(f"unknown SM2 log line: {transition}")
+        level, template = table[transition]
+        message = template.format(reason=detail, error=detail)
+        getattr(self._logger, level)(message)
+        self._logger.debug(f"SM2 {transition}: cause={detail}" if detail else f"SM2 {transition}: queue=empty")
+        self._ring_buffer.push_supervision_entry(
+            level=level,
+            message=message,
+            context={"account": self._account},
+            is_routine=False,
+        )
+
     async def _log_sm2_event(
         self,
         transition: str,
         ctx: SM2LogCtx | None = None,
         response_hex: str | None = None,
+        detail: str = "",
     ) -> None:
         """Log SM2 state transitions with French INFO + English DEBUG lines (Task 7).
 
@@ -2642,11 +2818,16 @@ class SIADaemon(BaseDaemon):
             transition: State transition type (e.g., "event_received", "confirmed", "failed")
             ctx: Optional SM2LogCtx with zone, sia_code, attempt, elapsed, state_change
             response_hex: Optional hex string of the raw CSR response (ACK/NAK bytes).
+            detail: Cause for the 'media_refused' and 'encode_error' lines.
 
         Reference: story 5-2 Task 7, logging-design.md SM2 transition table
         """
         try:
             from . import messages
+
+            if transition in ("idle", "media_refused", "encode_error"):
+                self._log_sm2_line(transition, detail)
+                return
 
             if not ctx:
                 assert self._event_sia_code is not None  # invariant: set before SM2 enters PENDING
@@ -2672,7 +2853,7 @@ class SIADaemon(BaseDaemon):
             elif transition == "failed_timeout":
                 info_msg = messages.SM2_RETRY.format(
                     attempt=ctx['attempt'],
-                    max=MAX_RETRY_DEFAULT
+                    max=ctx.get('max_retries', MAX_RETRY_DEFAULT)
                 )
             elif transition == "failed_nak":
                 info_msg = messages.SM2_FAILED_NAK.format(
@@ -2692,7 +2873,7 @@ class SIADaemon(BaseDaemon):
             elif transition == "nak_retry":
                 info_msg = messages.SM2_NAK_RETRY.format(
                     attempt=ctx['attempt'],
-                    max=MAX_RETRY_DEFAULT
+                    max=ctx.get('max_retries', MAX_RETRY_DEFAULT)
                 )
             elif transition == "failed_config":
                 info_msg = messages.SM2_FAILED_CONFIG.format(
@@ -2702,7 +2883,7 @@ class SIADaemon(BaseDaemon):
             elif transition == "failed_max_retries":
                 info_msg = messages.SM2_FAILED.format(
                     type=ctx['sia_code'],
-                    max=MAX_RETRY_DEFAULT,
+                    max=ctx['attempt'],  # attempts really made, not the default budget
                     zone=ctx['zone'] or "(pas de zone)"
                 )
             else:
@@ -2715,12 +2896,19 @@ class SIADaemon(BaseDaemon):
             )
 
             # Log to logger
-            self._logger.info(info_msg)
+            # One level for the logger and the ring buffer, so both always agree.
+            if "failed" in transition and transition != "failed_timeout":
+                level = "error"
+            elif transition in ("failed_timeout", "nak_retry"):
+                level = "warning"
+            else:
+                level = "info"
+            getattr(self._logger, level)(info_msg)
             self._logger.debug(debug_msg)
 
             # Log to ring buffer (_ring_buffer always initialized in __init__)
             self._ring_buffer.push_supervision_entry(
-                level="info" if "failed" not in transition else "error",
+                level=level,
                 message=info_msg,
                 context={
                     "account": self._account,
@@ -2731,6 +2919,9 @@ class SIADaemon(BaseDaemon):
                 is_routine=False,
             )
 
+            if transition == "event_received":
+                return  # no frame sent yet: no message_trace (_last_sent_frame is stale)
+
             # Emit message_trace callback for protocol inspector
             dialog: dict = {
                 "dialog_type": "alarm",
@@ -2738,8 +2929,8 @@ class SIADaemon(BaseDaemon):
                 "timestamp": datetime.now(timezone.utc).isoformat(),
                 "elapsed_ms": int(ctx["elapsed"] * 1000),
                 **self._trace_header(SIA_DCS_TOKEN, self._sia_seq),
-                # Not read from _last_sent_frame: some transitions (event_received,
-                # failed_config...) are traced before/without a send, so it may be stale.
+                # request_hex reads _last_sent_frame: transitions traced without a send
+                # (failed_config...) show the previous frame; event_received is not traced.
                 "event_code": ctx["sia_code"],
                 "transition": transition,
                 "account": self._account,
@@ -3266,9 +3457,9 @@ class SIADaemon(BaseDaemon):
         self._last_strike_was_duh = False
         self._sm1_t3_fired = False
 
-        from . import messages
         self._logger.info(DAEMON_VERSION_INFO.format(version=DAEMON_VERSION))
-        self._logger.info(messages.SM1_STARTING)
+        self._log_sm1_event("starting")
+        await self._log_sm2_event("idle")
 
         # Push INITIALIZING to PHP before any task starts — fail-fast if unreachable.
         # event_state/event_label intentionally NOT included (retained across restarts).
@@ -3304,7 +3495,7 @@ class SIADaemon(BaseDaemon):
         if self._preset.supervision_format != "none":
             self._track_task(self._supervision_loop(), name="supervision_loop")
         else:
-            self._logger.info("supervision_format=none: no supervision task")
+            self._log_sm1_event("supervision_disabled")
         if self._preset.rp_enabled:
             self._track_task(self._rp_loop(), name="rp_loop")
 

@@ -1631,7 +1631,7 @@ async def test_duh_log_line_is_error_level_not_warning(caplog):
     """The DUH supervision log line is an error: the CSR refuses the frame (2026-11-05).
 
     Expected result:
-    - the French "DUH de la centrale" line is logged at ERROR level
+    - the French "DUH de la télésurveillance" line is logged at ERROR level
     - no WARNING record carries it
     """
     import logging
@@ -1644,7 +1644,7 @@ async def test_duh_log_line_is_error_level_not_warning(caplog):
     with caplog.at_level(logging.DEBUG):
         await daemon._log_sm1_supervision("duh", ctx)
 
-    duh = [r for r in caplog.records if "DUH de la centrale" in r.getMessage()]
+    duh = [r for r in caplog.records if "DUH de la télésurveillance" in r.getMessage()]
     # Assert: the line is present
     assert duh, caplog.text
     # Assert: it is logged at ERROR, never WARNING

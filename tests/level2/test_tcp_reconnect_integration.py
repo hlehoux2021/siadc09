@@ -858,7 +858,7 @@ async def test_ring_buffer_timeout_at_strike3_is_not_routine():
 
     Expected result:
     - Ring buffer has at least one entry after timeout at strike=3
-    - The entry has level == "warning" (timeout at strike=3 uses warning level)
+    - The entry has level == "error" (first strike=3: T3 just fired, same level as the logger)
     - Entry context contains strike == 3 (state-changing event)
     """
     daemon = _make_tcp_daemon()
@@ -888,11 +888,11 @@ async def test_ring_buffer_timeout_at_strike3_is_not_routine():
     # Assert: ring buffer has entries after timeout at strike=3
     buffer_entries = list(daemon._ring_buffer._buffer)
     assert len(buffer_entries) > 0, "Ring buffer must have at least one entry after timeout"
-    # Assert: entry has warning level (strike=3 timeout is logged as warning)
-    warning_entries = [e for e in buffer_entries if e["level"] == "warning"]
-    assert len(warning_entries) > 0, "Strike=3 timeout must push a warning entry"
+    # Assert: entry has error level (first strike=3 timeout, T3 just fired)
+    error_entries = [e for e in buffer_entries if e["level"] == "error"]
+    assert len(error_entries) > 0, "Strike=3 timeout must push an error entry"
     # Assert: entry context has strike=3 (non-routine state change)
-    strike3_entries = [e for e in warning_entries if e.get("context", {}).get("strike") == 3]
+    strike3_entries = [e for e in error_entries if e.get("context", {}).get("strike") == 3]
     assert len(strike3_entries) > 0, "Entry context must include strike=3"
     # Assert: is_routine=False (AC10 explicit requirement)
     non_routine_entries = [e for e in strike3_entries if e.get("is_routine") is False]
@@ -1162,7 +1162,7 @@ async def test_reconnect_timeout_warning_logs_real_connect_timeout(caplog):
 
     Expected result:
     - Preset has connect_timeout_s=0.5 (deliberately != the old hardcoded 10s)
-    - The warning log line contains "0.5s"
+    - The warning log line contains "0.5 s"
     - The warning log line does NOT contain the old stale "(10s)" text
     """
     daemon = _make_tcp_daemon(connect_timeout_s=0.5)
@@ -1175,9 +1175,11 @@ async def test_reconnect_timeout_warning_logs_real_connect_timeout(caplog):
             await daemon._tcp_reconnect_loop()
 
     # Assert: warning logs the real preset connect_timeout_s value
-    assert "(0.5s)" in caplog.text, "Warning must log the real preset.connect_timeout_s"
-    # Assert: the old stale hardcoded value is not logged
-    assert "(10s)" not in caplog.text, "Warning must not log the old stale hardcoded 10s value"
+    probe_lines = [r.getMessage() for r in caplog.records if "délai dépassé" in r.getMessage()]
+    # Assert: every probe-timeout line shows the configured preset value, not a hardcoded one
+    assert probe_lines and all("(0.5 s)" in line for line in probe_lines), (
+        f"Probe timeout must log the real preset.connect_timeout_s. Got: {probe_lines}"
+    )
 
     # Cleanup: drain the scheduled self-stop task
     await asyncio.gather(*daemon._tasks, return_exceptions=True)

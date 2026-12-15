@@ -49,40 +49,68 @@ SM1_NO_NETWORK_FR: Final[str] = "Hors Réseau"
 SM1_CONFIG_ERROR_FR: Final[str] = "Clé de chiffrement invalide"  # Story 1-5 AC3
 
 # ===== SM1 STATE TRANSITIONS =====
-# Supervision connection/health states - 13 messages
+# Supervision connection/health states. INFO/WARNING/ERROR only, French, "télésurveillance".
 
-SM1_STARTING: Final[str] = "Démarrage — connexion à la centrale en cours"
-SM1_CONNECTED: Final[str] = "Connexion à la centrale établie"
+# Generic line, only for a transition without a dedicated message ({old}/{new} = French state labels).
+SM1_STATE_CHANGE: Final[str] = "Supervision : {old} → {new}"
+SM1_STARTING: Final[str] = "Démarrage — connexion à la télésurveillance en cours"
+SM1_CONNECTED: Final[str] = "Connexion à la télésurveillance établie"
 SM1_RECOVERED: Final[str] = "Supervision rétablie après {prev_strike} timeout(s)"
-SM1_TCP_RECONNECTED: Final[str] = "Connexion TCP rétablie — vérification supervision en cours"
+SM1_RP_CONFIRMED: Final[str] = "Test cyclique (RP) confirmé par la télésurveillance"
+SM1_SUPERVISION_DISABLED: Final[str] = (
+    "Supervision désactivée (format « none ») — aucune trame de supervision envoyée"
+)
 SM1_TIMEOUT_STARTUP: Final[str] = "Timeout supervision au démarrage (strike {strike}/3) — nouvelle tentative"
 SM1_TIMEOUT_WARNING: Final[str] = "Timeout supervision (strike {strike}/3) — nouvelle tentative"
+SM1_TIMEOUT_STARTUP_NETWORK: Final[str] = (
+    "Timeout supervision au démarrage (strike {strike}/3) — erreur réseau, nouvelle tentative"
+)
+SM1_TIMEOUT_NETWORK: Final[str] = "Timeout supervision (strike {strike}/3) — erreur réseau, nouvelle tentative"
+SM1_RP_TIMEOUT_NETWORK: Final[str] = (
+    "Test cyclique (RP) (strike {strike}/3) — erreur réseau, nouvelle tentative"
+)
 SM1_STILL_ABSENT: Final[str] = "Supervision toujours absente — en attente de rétablissement"
-SM1_TCP_DROP: Final[str] = "Connexion TCP perdue — tentative de reconnexion (depuis état {prev_state})"
-SM1_NAK_TIMESTAMP: Final[str] = "NAK supervision (strike {strike}/3) — trame refusée par la centrale"
-SM1_DUH: Final[str] = "DUH de la centrale (strike {strike}/3) — trame reçue mais non traitée, pas de renvoi"
-SM1_NAK_BAD: Final[str] = "Réponse invalide de la centrale — NAK non décodable (strike {strike}/3)"
+SM1_NAK_TIMESTAMP: Final[str] = "NAK supervision (strike {strike}/3) — trame refusée par la télésurveillance"
+SM1_NAK_RESEND: Final[str] = (
+    "NAK supervision — renvoi immédiat avec horodatage mis à jour ({attempt}/{max})"
+)
+SM1_NAK_TS_TOO_FAR: Final[str] = (
+    "Horodatage du NAK à plus de 24 h de l'heure UTC locale — ignoré, renvoi avec l'heure UTC courante"
+)
+SM1_NAK_TS_MISSING: Final[str] = "NAK sans horodatage exploitable — renvoi avec l'heure UTC courante"
+SM1_DUH: Final[str] = "DUH de la télésurveillance (strike {strike}/3) — trame reçue mais non traitée, pas de renvoi"
+SM1_NAK_BAD: Final[str] = "Réponse invalide de la télésurveillance — NAK non décodable (strike {strike}/3)"
 SM1_LOST: Final[str] = T3_PREFIX + "Supervision perdue — 3 tentatives sans réponse (T3 notification envoyée)"
-SM1_TCP_RECONNECT_FAIL_1: Final[str] = "Reconnexion TCP échouée — centrale injoignable"
-SM1_NO_NETWORK: Final[str] = T3_PREFIX + "Réseau injoignable après {n} tentatives — arrêt du daemon"
+SM1_ENCODE_ERROR: Final[str] = "Trame de supervision non construite : {error}"
+SM1_RP_ENCODE_ERROR: Final[str] = "Trame de test cyclique (RP) non construite : {error}"
+SM1_TCP_DROP: Final[str] = "Connexion TCP perdue — tentative de reconnexion (depuis état {prev_state})"
+SM1_TCP_PROBE_TIMEOUT: Final[str] = "Reconnexion TCP {attempt}/{max} : délai dépassé ({seconds} s)"
+SM1_TCP_RECONNECT_FAIL_1: Final[str] = "Reconnexion TCP {attempt}/{max} échouée : {error}"
+SM1_TCP_RECONNECTED: Final[str] = "Connexion TCP rétablie — vérification supervision en cours"
+SM1_NO_NETWORK: Final[str] = T3_PREFIX + "Réseau injoignable après {n} tentatives — arrêt du démon"
+SM1_KEY_REJECTED: Final[str] = (
+    "Chiffrement activé mais clé rejetée : {reason} — aucune trame ne sera envoyée"
+)
 
 # ===== SM2 ALARM EVENT TRANSITIONS =====
-# Alarm event lifecycle states - 8 messages
+# Alarm event lifecycle states.
 
 SM2_IDLE: Final[str] = "En attente d'événements alarme"
 SM2_EVENT_RECEIVED: Final[str] = "Alarme {type} reçue (zone: {zone}) — transmission en cours"
-SM2_CONFIRMED: Final[str] = "Centrale confirmée — alarme {type} transmise (zone: {zone})"
-SM2_RETRY: Final[str] = "Pas de réponse de la centrale — tentative {attempt}/{max}"
+SM2_CONFIRMED: Final[str] = "Confirmation télésurveillance: alarme {type} transmise (zone: {zone})"
+SM2_RETRY: Final[str] = "Pas de réponse de la télésurveillance — tentative {attempt}/{max}"
 # Story 1-5 AC4 (§ 5.6.1.2): NAK → immediate re-send with an updated timestamp.
 SM2_NAK_RETRY: Final[str] = (
-    "NAK de la centrale — renvoi immédiat avec horodatage mis à jour (tentative {attempt}/{max})"
+    "NAK de la télésurveillance — renvoi immédiat avec horodatage mis à jour (tentative {attempt}/{max})"
 )
 SM2_TIMESTAMP_HEAL: Final[str] = "Horodatage refusé — correction automatique et renvoi"
 # TODO v1.1: SM2_TIMESTAMP_HEAL not used in v1.0 (timestamp auto-heal deferred)
 SM2_FAILED: Final[str] = T3_PREFIX + "Alarme {type} non transmise après {max} tentatives (zone: {zone})"
-SM2_FAILED_NAK: Final[str] = "Réponse inattendue de la centrale — alarme {type} non transmise (zone: {zone})"
-SM2_FAILED_DUH: Final[str] = "DUH de la centrale — alarme {type} refusée, pas de renvoi (zone: {zone})"
+SM2_FAILED_NAK: Final[str] = "Réponse inattendue de la télésurveillance — alarme {type} non transmise (zone: {zone})"
+SM2_FAILED_DUH: Final[str] = "DUH de la télésurveillance — alarme {type} refusée, pas de renvoi (zone: {zone})"
 SM2_FAILED_NO_NETWORK: Final[str] = T3_PREFIX + "Alarme {type} non transmise — réseau inaccessible (zone: {zone})"
+SM2_MEDIA_REFUSED: Final[str] = "Média refusé — alarme transmise sans média : {reason}"
+SM2_ENCODE_ERROR: Final[str] = "Trame d'alarme non construite : {error}"
 
 # ===== ERROR NOTIFICATION MESSAGES =====
 # T1 (Auto-heal), T2 (User-actionable), T3 (Critical)

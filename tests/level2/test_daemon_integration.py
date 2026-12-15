@@ -644,7 +644,7 @@ async def test_sm1_transitions_emit_french_info_and_english_debug(daemon_no_star
     SM1 transitions emit dual-line logging: French INFO + English DEBUG.
 
     Expected result:
-    - French INFO lines present for state changes (e.g., "Supervision dégradée")
+    - French WARNING line for the failed request (e.g., "Timeout supervision (strike 1/3)")
     - English DEBUG lines present (e.g., "Supervision timeout")
     """
     daemon = daemon_no_start
@@ -663,11 +663,10 @@ async def test_sm1_transitions_emit_french_info_and_english_debug(daemon_no_star
     with caplog.at_level(logging.DEBUG, logger="test_logging_integration"):
         await daemon._send_supervision()
 
-    # Assert: French INFO line present
-    info_records = [r for r in caplog.records if r.levelno == logging.INFO]
-    assert any("dégradée" in r.message.lower() or "supervision" in r.message.lower()
-               for r in info_records), (
-        f"Expected French INFO log about supervision, got: {[r.message for r in info_records]}"
+    # Assert: French WARNING line present (a failed request that is retried)
+    warning_records = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert any("Timeout supervision (strike 1/3)" in r.message for r in warning_records), (
+        f"Expected French WARNING log about supervision, got: {[r.message for r in warning_records]}"
     )
 
     # Assert: English DEBUG line present
