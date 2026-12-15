@@ -103,6 +103,7 @@ from .messages import (
     SM2_IDLE,
     SM2_MEDIA_REFUSED,
 )
+from .log_mask import ACCOUNT_MASK, install_payload_log_mask, mask_frame_hex
 from .frigate_prefetch import (
     ClipFetchError,
     EventSeries,
@@ -608,6 +609,7 @@ class SIADaemon(BaseDaemon):
         # epoch), for the pre-capture WARNING of the photo series; bounded, oldest dropped.
         self._event_created_at: dict[str, float] = {}
         self._logger = logging.getLogger(__name__)
+        install_payload_log_mask()  # "Try sending to jeedom" lines of the library show no account
         if preset.encryption_enabled and _enc_key_error is not None:
             self._log_sm1_event("key_rejected", reason=_enc_key_error)
         # Epic 18 (18.2): FTPS media upload keys, passed by PHP like the encryption key.
@@ -2008,7 +2010,7 @@ class SIADaemon(BaseDaemon):
                 ack_ctx = cast(SM1AckLogCtx, ctx)
                 elapsed_s = ack_ctx["elapsed_ms"] / 1000
                 self._logger.debug(
-                    f"Supervision ACK received: account={self._account}, "
+                    f"Supervision ACK received: account={ACCOUNT_MASK}, "
                     f"seq={ack_ctx['seq']}, elapsed={elapsed_s:.2f}s, "
                     f"crc_format={ack_ctx['crc_format']}"
                 )
@@ -2056,7 +2058,7 @@ class SIADaemon(BaseDaemon):
                     info_msg = SM1_STILL_ABSENT
                 getattr(self._logger, level)(info_msg)
                 self._logger.debug(
-                    f"Supervision timeout: account={self._account}, "
+                    f"Supervision timeout: account={ACCOUNT_MASK}, "
                     f"seq={t_ctx['seq']}, strike={strike}, elapsed={elapsed_s:.2f}s, "
                     f"prev_state={t_ctx['prev_state']}, "
                     f"t3_fired={t_ctx['t3_just_fired']}"
@@ -2088,9 +2090,9 @@ class SIADaemon(BaseDaemon):
                 info_msg = SM1_NAK_TIMESTAMP.format(strike=strike)
                 self._logger.warning(info_msg)
                 self._logger.debug(
-                    f"Supervision NAK (parseable): account={self._account}, "
+                    f"Supervision NAK (parseable): account={ACCOUNT_MASK}, "
                     f"seq={n_ctx['seq']}, strike={strike}, elapsed={elapsed_s:.2f}s, "
-                    f"csr_time={n_ctx['csr_time']}, raw={n_ctx['raw_hex']}"
+                    f"csr_time={n_ctx['csr_time']}, raw={mask_frame_hex(n_ctx['raw_hex'])}"
                 )
                 self._ring_buffer.push_supervision_entry(
                     level="warning",
@@ -2125,9 +2127,9 @@ class SIADaemon(BaseDaemon):
                     info_msg = SM1_NAK_BAD.format(strike=strike)
                     self._logger.warning(info_msg)
                 self._logger.debug(
-                    f"Supervision {'DUH (refused)' if event == 'duh' else 'NAK (unparseable)'}: account={self._account}, "
+                    f"Supervision {'DUH (refused)' if event == 'duh' else 'NAK (unparseable)'}: account={ACCOUNT_MASK}, "
                     f"seq={n_ctx['seq']}, strike={strike}, elapsed={elapsed_s:.2f}s, "
-                    f"raw={n_ctx['raw_hex']}"
+                    f"raw={mask_frame_hex(n_ctx['raw_hex'])}"
                 )
                 self._ring_buffer.push_supervision_entry(
                     level="error" if event == "duh" else "warning",

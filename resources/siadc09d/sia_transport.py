@@ -15,6 +15,7 @@ from enum import Enum
 from typing import Literal, TypedDict
 
 from . import sia_protocol
+from .log_mask import mask_frame_text
 from .sia_protocol import CR, CrcFormat, SIATransportError
 
 # ===== Module-Level Constants =====
@@ -255,7 +256,7 @@ class SIAUDPTransport(SIABaseTransport):
             self._transport.sendto(frame)
             self._logger.debug(
                 "UDP frame sent: %d bytes: %s",
-                len(frame), frame.decode("windows-1252", errors="replace"),
+                len(frame), mask_frame_text(frame),
             )
 
             try:
@@ -270,7 +271,7 @@ class SIAUDPTransport(SIABaseTransport):
 
             self._logger.debug(
                 "UDP reply received: %d bytes: %s",
-                len(raw), raw.decode("windows-1252", errors="replace"),
+                len(raw), mask_frame_text(raw),
             )
             return self._parse_response(raw)
 
@@ -376,7 +377,7 @@ class SIATCPTransport(SIABaseTransport):
                 raise SIATransportError("TCP send buffer drain timeout")
             self._logger.debug(
                 "TCP frame sent: %d bytes: %s",
-                len(frame), frame.decode("windows-1252", errors="replace"),
+                len(frame), mask_frame_text(frame),
             )
 
             # Read response with frame boundary guard (SIA CR terminator § 5.5.1.10)
@@ -402,7 +403,7 @@ class SIATCPTransport(SIABaseTransport):
 
             self._logger.debug(
                 "TCP reply received: %d bytes: %s",
-                len(raw), raw.decode("windows-1252", errors="replace"),
+                len(raw), mask_frame_text(raw),
             )
             return self._parse_response(raw)
 

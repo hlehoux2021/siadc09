@@ -146,7 +146,7 @@ SM1 (Connection/Supervision) and SM2 (Alarm Events) log all transitions via help
 
 | Field | Rule | Example |
 |---|---|---|
-| **account_number** | Always shown | "Comptes: ABC123DEF456" in DEBUG |
+| **account_number** | NEVER show, use `ACCOUNT_MASK` / `mask_frame_text()` / `mask_frame_hex()` from `log_mask.py` | `account=*******`, `#*******[` |
 | **encryption_key** | NEVER show | Don't log key bytes or even key length |
 | **CSR IP:port** | Always shown | "csr=192.168.1.100:5000" in DEBUG |
 | **Zone name** | Always shown | "zone=Living Room" in both INFO and DEBUG |
@@ -155,10 +155,10 @@ SM1 (Connection/Supervision) and SM2 (Alarm Events) log all transitions via help
 **Example:**
 
 ```python
-# ✅ GOOD: Account shown, key not shown
-logger.debug("SM1: INIT→HEALTHY | acct=ABC123 | raw=0a0031...")
+# ✅ GOOD: Account masked, key not shown
+logger.debug(f"SM1: INIT→HEALTHY | acct={ACCOUNT_MASK} | raw={mask_frame_hex(raw_hex)}")
 
-# ❌ BAD: Don't log key
+# ❌ BAD: Don't log the account in clear, nor the key
 logger.debug("SM1: INIT→HEALTHY | acct=ABC123 key=16bytes raw=0a...")
 
 # ✅ GOOD: Zone shown in user message

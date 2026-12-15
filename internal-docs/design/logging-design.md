@@ -81,7 +81,7 @@ Used in DEBUG companion lines for send/receive events.
 
 | Field | Rule |
 |---|---|
-| `account_number` | Always shown — actionable |
+| `account_number` | **Never** in a daemon log line: masked as `*******` (fixed width), in `account=` fields and in raw frames (`#*******[`), text or hex (`log_mask.py`). The IPC payloads sent to Jeedom (debug UI, ring buffer) keep the real value; the `jeedomdaemon` library logs those payloads at DEBUG (`Try sending to jeedom`), outside our control |
 | `encryption_key` | **Never** — not even key length in logs |
 | Raw ciphertext bytes | DEBUG only (safe — unusable without key) |
 | CSR IP:port | Always shown |
