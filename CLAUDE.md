@@ -15,10 +15,12 @@ SIA DC-09-2021.17 protocol implementation (Internet Protocol Event Reporting).
 ## Key References (read on demand, not pre-loaded)
 - Release process (branches, `beta` is generated, version, changelog): `internal-docs/release-process.md`
 - Protocol spec: `internal-docs/SIA-DC-09-Internet-Protocol-Event-Reporting-2021.md`
-- Architecture decisions: `_bmad-output/planning-artifacts/architecture.md`
-- PRD (product goals): `_bmad-output/planning-artifacts/prd.md`
-- Sprint status: `_bmad-output/implementation-artifacts/sprint-status.yaml`
-- Epics: `_bmad-output/planning-artifacts/epics.md`
+- Architecture decisions: `_bmad-output/initiative-my-project/architecture-my-project/architecture-my-project.md`
+- PRD (product goals): `_bmad-output/initiative-my-project/prd-my-project/prd-my-project.md`
+- Initiative, epics and stories (BMad v7 ticket tree): `_bmad-output/initiative-my-project/` — `initiative-my-project.md`, one `epic-N-<slug>/` folder per epic (epic file, `tickets.toml`, story plans, retrospective)
+- Sprint status: no `sprint-status.yaml` any more. Ask the tree: `uv run _bmad/method/scripts/tickets.py --project-root . next` (what is ready; `status` lists every ticket, output is large)
+- Deferred work: `_bmad-output/initiative-my-project/deferred-work.md`
+- v6 history (old `epics.md`, `sprint-status.yaml`, folded story cards, read-only): `_bmad-output/initiative-my-project/archive-v6/`; migration notes: `_bmad-output/migration-v6-v7/migration-v6-v7.md`
 
 ## Reference Sources (`helpers/`, read-only, untracked)
 Upstream sources to grep before trusting any Jeedom API signature (core, JS helpers, ajax actions):

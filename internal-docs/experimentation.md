@@ -74,7 +74,7 @@ Rather than generating a formal PRD and architecture document via BMAD workflows
 
 **What happened:** With all 9 component design documents complete, the create-architecture workflow was run to synthesize them into a formal, implementation-ready architecture document. The workflow is structured in sequential steps: project context analysis, self-consistency validation, starter template selection, core architectural decisions, and implementation patterns.
 
-**Output:** [`_bmad-output/planning-artifacts/architecture.md`](../_bmad-output/planning-artifacts/architecture.md)
+**Output:** [`_bmad-output/initiative-my-project/architecture-my-project/architecture-my-project.md`](../_bmad-output/initiative-my-project/architecture-my-project/architecture-my-project.md)
 
 **Steps completed (8 of 8 — COMPLETE):**
 
@@ -116,7 +116,7 @@ Rather than generating a formal PRD and architecture document via BMAD workflows
 
 **What happened:** With architecture fully documented and validated, the create-epics-and-stories workflow was run to decompose the 9 design components and 12 FRs into a sprint-ready epic and story breakdown. The workflow processes sequentially: validate prerequisites → design epics → create stories → final validation.
 
-**Output:** [`_bmad-output/planning-artifacts/epics.md`](../_bmad-output/planning-artifacts/epics.md)
+**Output:** [`_bmad-output/initiative-my-project/archive-v6/epics.md`](../_bmad-output/initiative-my-project/archive-v6/epics.md)
 
 **Workflow completion (Steps 1–4 — COMPLETE):**
 
@@ -180,7 +180,7 @@ This balanced approach keeps acceptance criteria readable while ensuring develop
 
 **What happened:** With all planning artifacts complete (PRD, Architecture, Epics & Stories), the readiness check workflow was run to validate alignment and completeness across all three documents. The workflow performs document discovery, PRD coverage analysis, epic/story validation, architecture alignment, and quality review — producing a formal go/no-go assessment for implementation.
 
-**Output:** [`_bmad-output/planning-artifacts/implementation-readiness-report-2026-04-07.md`](../_bmad-output/planning-artifacts/implementation-readiness-report-2026-04-07.md)
+**Output:** [`_bmad-output/initiative-my-project/implementation-readiness-report-2026-04-07/implementation-readiness-report-2026-04-07.md`](../_bmad-output/initiative-my-project/implementation-readiness-report-2026-04-07/implementation-readiness-report-2026-04-07.md)
 
 **Workflow completion (Steps 1–6 — COMPLETE):**
 
@@ -262,7 +262,7 @@ This balanced approach keeps acceptance criteria readable while ensuring develop
 **Files created/modified:**
 - `resources/siadc09d/sia_protocol.py` (main module, 416 lines)
 - `tests/level1/test_sia_protocol.py` (96 tests, 2070 lines)
-- `_bmad-output/implementation-artifacts/1-1-sia-protocol-message-builder.md` (story file, fully aligned with implementation)
+- `_bmad-output/initiative-my-project/epic-1-protocol-engine/story-1-1-sia-protocol-message-builder-plan.md` (story file, fully aligned with implementation)
 
 **Key decisions documented:**
 - `crc_format` set at builder initialization (not per-call) — enforces preset config
