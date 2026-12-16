@@ -5,12 +5,11 @@ Loads the whole desktop/js/siaDC09.js in jsdom with scripted Jeedom core stubs a
 the ordered call log and on DOM snapshots (buttons, banner, field marks).
 """
 
-import json
-import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
+from tests.js_server import get_server
 
 _PROJECT_ROOT = Path(__file__).parent.parent.parent
 _HARNESS = _PROJECT_ROOT / "tests" / "fixtures" / "js_wizard_flow_harness.js"
@@ -29,12 +28,7 @@ _SNAP = {"op": "snapshot"}
 
 def _run(scenario: dict[str, Any]) -> dict[str, Any]:
     """Run one scenario through the flow harness and return its output."""
-    result = subprocess.run(
-        ["node", str(_HARNESS), json.dumps(scenario)],
-        capture_output=True, text=True, timeout=20, check=False,
-    )
-    assert result.returncode == 0, f"Harness error:\n{result.stderr}"
-    return json.loads(result.stdout)
+    return get_server(_HARNESS).run(scenario)
 
 
 def test_relaunch_then_suivant_saves_again() -> None:

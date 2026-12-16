@@ -4,6 +4,7 @@ SIA DC-09-2021.17 protocol implementation (Internet Protocol Event Reporting).
 
 ## Commands
 - Test (Python): `python3 -m pytest tests/level1/ tests/level2/ tests/level2_5/` (level3 needs a live Jeedom; levels detailed in `internal-docs/developer-guide.md`)
+- Test one domain only (append `-m <marker>` to the command above): `daemon` (`resources/siadc09d/`), `wizard`, `widget`, `debug_ui`, `plugin` (PHP/JSON metadata). A daemon change needs only `-m daemon`; the full run (about 80 s) is for commits spanning domains. Table in `internal-docs/developer-guide.md`
 - Lint (Python): `python3 -m pylint resources/siadc09d/`
 - Syntax check (PHP): `php -l core/class/siaDC09.class.php`
 - Syntax check all PHP: `find core/ desktop/ -name "*.php" | xargs -n1 php -l`

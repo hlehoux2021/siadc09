@@ -19,14 +19,13 @@ Story 10.3 acceptance criteria exercised:
 Reference: _bmad-output/implementation-artifacts/10-3-widget-live-refresh-on-command-update.md
 """
 
-import json
 import re
-import subprocess
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
+from tests.js_server import get_server
 
 _PROJECT_ROOT = Path(__file__).parent.parent.parent
 _HARNESS = _PROJECT_ROOT / "tests" / "fixtures" / "widget_dom_harness.js"
@@ -46,14 +45,7 @@ _EVENT_ID = "103"
 
 def _run(scenarios: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Run scenarios through the widget jsdom harness; return the result list."""
-    result = subprocess.run(
-        [_NODE, str(_HARNESS), json.dumps(scenarios)],
-        capture_output=True,
-        text=True,
-        timeout=15,
-    )
-    assert result.returncode == 0, f"Harness error:\n{result.stderr}"
-    return json.loads(result.stdout)
+    return get_server(_HARNESS, _NODE).run(scenarios)
 
 
 def _one(scenario: dict[str, Any]) -> dict[str, Any]:

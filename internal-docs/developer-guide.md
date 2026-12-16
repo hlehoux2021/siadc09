@@ -134,6 +134,18 @@ PHP-side hard-coded French outside `__()`/`{{…}}`: the Configuration active su
 | 2.5 | `tests/level2_5/` | IPC contract (callback schema, wizard config) | `python3 -m pytest tests/level2_5/` |
 | 3 | `tests/level3/` | Live Jeedom required (`requires_jeedom`) | `pytest -m requires_jeedom` |
 
+- **Run only what you changed.** Every test carries a domain marker, set from its file name in `tests/conftest.py` (`pytest_collection_modifyitems`). Pick the command for the domain you modified; run the whole suite (`python3 -m pytest tests/level1/ tests/level2/ tests/level2_5/`) before committing across domains.
+
+  | You changed | Run (append `tests/level1/ tests/level2/ tests/level2_5/`) | Marker covers |
+  |-------------|-------------------------------------------------------------|---------------|
+  | `resources/siadc09d/` | `python3 -m pytest -m daemon` | daemon, transports, IPC contract (`level2_5` is always `daemon`); about 1570 tests |
+  | `desktop/js/siaDC09.js` wizard, wizard PHP/AJAX | `python3 -m pytest -m wizard` | `test_wizard_*` |
+  | `core/template/` widget | `python3 -m pytest -m widget` | `test_widget_*` |
+  | Diagnostic tab, inspector | `python3 -m pytest -m debug_ui` | `test_diagnostic_js_dom`, `test_diagnostic_tab`, `test_inspector_*` |
+  | PHP core, `info.json`, `packages.json`, presets JSON, i18n | `python3 -m pytest -m plugin` | `test_php_*`, `test_install_php`, `test_*_json`, `test_i18n_roundtrip` |
+
+  Example: `python3 -m pytest tests/level1/ tests/level2/ tests/level2_5/ -m daemon`. Combine with `-m "wizard or widget"`. A new test file lands in `daemon` unless its name matches a pattern in `_DOMAIN_FILE_PATTERNS`.
+- The jsdom DOM tests share one persistent node process per harness (`tests/js_server.py`, `tests/fixtures/js_serve.js`) instead of starting node per test. A new DOM test calls `get_server(_HARNESS).run(scenario)` in its `_run` helper.
 - Dev dependencies: `python3 -m pip install -r tests/requirements-dev.txt`. The DOM tests (`tests/harness/`, `tests/render/`) additionally rely on a JS runtime; check the test files for the exact requirement.
 - Known failures exist on a clean checkout; re-measure the baseline before attributing a failure to your change.
 - Rules: pytest only; each test has a docstring with an **Expected result** list and an `# Assert:` comment per assert; async tests join `daemon._tasks` instead of sleeping.

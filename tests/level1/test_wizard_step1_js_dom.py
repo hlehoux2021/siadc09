@@ -5,13 +5,12 @@ Executes siaDC09_applyProfile() and siaDC09_validateStep1() from desktop/js/siaD
 a jsdom+jQuery environment and asserts on the resulting DOM, not on keyword presence.
 """
 
-import json
 import re
-import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
+from tests.js_server import get_server
 
 _PROJECT_ROOT = Path(__file__).parent.parent.parent
 _HARNESS = _PROJECT_ROOT / "tests" / "fixtures" / "js_wizard_step1_harness.js"
@@ -28,12 +27,7 @@ _VALID_CONNECTION = {"account_number": "001234", "csr_ip": "192.168.1.1", "csr_p
 
 def _run(scenario: dict[str, Any]) -> dict[str, Any]:
     """Run one scenario through the jsdom harness and return its output."""
-    result = subprocess.run(
-        ["node", str(_HARNESS), json.dumps(scenario)],
-        capture_output=True, text=True, timeout=15, check=False,
-    )
-    assert result.returncode == 0, f"Harness error:\n{result.stderr}"
-    return json.loads(result.stdout)
+    return get_server(_HARNESS).run(scenario)
 
 
 def test_apply_profile_fills_and_locks_fields() -> None:

@@ -7,6 +7,8 @@ and encryption test utilities.
 
 import pytest
 from datetime import datetime, timezone
+from fnmatch import fnmatch
+from pathlib import Path
 from resources.siadc09d.csr_simulator import CSRSimulatorPreset
 from resources.siadc09d.presets import CSRPreset
 from resources.siadc09d.sia_protocol import SIAMessageBuilder, _compute_crc_modbus
@@ -201,3 +203,38 @@ async def csr_simulator_instance(preset_plain):
 def test_cipher(preset_encrypted) -> SIACipher:
     """Create a cipher instance with test key for roundtrip testing."""
     return SIACipher(preset_encrypted['encryption_key'])
+
+
+# ============================================================================
+# Domain markers (run only the tests of what you changed)
+# ============================================================================
+
+# File-name patterns of the non-daemon domains; any other test is "daemon".
+_DOMAIN_FILE_PATTERNS: dict[str, tuple[str, ...]] = {
+    "wizard": ("test_wizard_*",),
+    "widget": ("test_widget_*",),
+    "debug_ui": ("test_diagnostic_js_dom.py", "test_diagnostic_tab.py", "test_inspector_*"),
+    "plugin": (
+        "test_php_*", "test_install_php.py", "test_info_json.py", "test_packages_json.py",
+        "test_csr_presets_json.py", "test_i18n_roundtrip.py",
+    ),
+}
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Tag each test with its domain marker, from its file name.
+
+    wizard, widget, debug_ui and plugin follow the file-name patterns above; every other test is
+    ``daemon``. IPC contract tests (tests/level2_5) are always ``daemon`` too, since the daemon
+    side of the contract can break them.
+    """
+    for item in items:
+        file_path = Path(str(item.fspath))
+        domain = next(
+            (name for name, patterns in _DOMAIN_FILE_PATTERNS.items()
+             if any(fnmatch(file_path.name, pattern) for pattern in patterns)),
+            "daemon",
+        )
+        item.add_marker(getattr(pytest.mark, domain))
+        if domain != "daemon" and file_path.parent.name == "level2_5":
+            item.add_marker(pytest.mark.daemon)
