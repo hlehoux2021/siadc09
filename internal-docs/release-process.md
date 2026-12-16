@@ -70,6 +70,7 @@ File: `docs/fr_FR/changelog.md`, French, newest version first.
 2. `python3 -m pytest tests/level1/` (at least `test_daemon_version.py`).
 3. `git push`.
 4. Run `publish-beta` (above) and check `origin/beta`. The documentation site follows (see "Documentation site").
+4b. On the plugin page of the Jeedom Market, click **Synchroniser beta**. Without it the Market keeps serving the previous beta, even though `origin/beta` is up to date.
 5. Stable release only: fast-forward `master`, tag `vX.Y.Z` on the published commit, then follow the Market procedure.
 
 ## Documentation site
