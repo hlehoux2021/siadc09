@@ -91,8 +91,8 @@ SM1_NAK_TS_TOO_FAR: Final[str] = (
     "Horodatage du NAK à plus de 24 h de l'heure UTC locale — ignoré, renvoi avec l'heure UTC courante"
 )
 SM1_NAK_TS_MISSING: Final[str] = "NAK sans horodatage exploitable — renvoi avec l'heure UTC courante"
-SM1_DUH: Final[str] = "DUH de la télésurveillance (strike {strike}/3) — trame reçue mais non traitée, pas de renvoi"
-SM1_NAK_BAD: Final[str] = "Réponse invalide de la télésurveillance — NAK non décodable (strike {strike}/3)"
+SM1_DUH: Final[str] = "DUH de la télésurveillance (essai {strike}/3) — trame reçue mais non traitée, pas de renvoi"
+SM1_NAK_BAD: Final[str] = "Réponse invalide de la télésurveillance — NAK non décodable (essai {strike}/3)"
 SM1_LOST: Final[str] = T3_PREFIX + "Supervision perdue — 3 tentatives sans réponse (T3 notification envoyée)"
 SM1_ENCODE_ERROR: Final[str] = "Trame de supervision non construite : {error}"
 SM1_RP_ENCODE_ERROR: Final[str] = "Trame de test cyclique (RP) non construite : {error}"

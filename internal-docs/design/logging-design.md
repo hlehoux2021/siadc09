@@ -148,8 +148,8 @@ Every transition produces an INFO/WARNING/ERROR line (human-friendly) and a DEBU
 | Event | Level | Log line (French) |
 |---|---|---|
 | Parseable NAK (`SM1_NAK_TIMESTAMP`) | `WARNING` | `Échec supervision, essai {n}/3 — trame refusée par la télésurveillance (NAK)` |
-| Unparseable NAK (`SM1_NAK_BAD`) | `WARNING` | `Réponse invalide de la télésurveillance — NAK non décodable (strike {n}/3)` |
-| DUH (`SM1_DUH`) | `ERROR` | `DUH de la télésurveillance (strike {n}/3) — trame reçue mais non traitée, pas de renvoi` |
+| Unparseable NAK (`SM1_NAK_BAD`) | `WARNING` | `Réponse invalide de la télésurveillance — NAK non décodable (essai {n}/3)` |
+| DUH (`SM1_DUH`) | `ERROR` | `DUH de la télésurveillance (essai {n}/3) — trame reçue mais non traitée, pas de renvoi` |
 | NAK re-send (`SM1_NAK_RESEND`) | `WARNING` | `NAK supervision — renvoi immédiat avec horodatage mis à jour ({n}/{max})` |
 | NAK timestamp too far / unusable (`SM1_NAK_TS_TOO_FAR`, `SM1_NAK_TS_MISSING`) | `WARNING` | `Horodatage du NAK … — ignoré, renvoi avec l'heure UTC courante` / `NAK sans horodatage exploitable — …` |
 | Transport error, supervision or RP (`SM1_TIMEOUT_NETWORK`, `SM1_TIMEOUT_STARTUP_NETWORK`, `SM1_RP_TIMEOUT_NETWORK`) | `WARNING` | attempt line with `télésurveillance injoignable (erreur réseau), nouvel essai au prochain cycle` |
@@ -657,7 +657,7 @@ SM1_TIMEOUT_WARNING       = "Échec supervision, essai {strike}/3 — pas de ré
 SM1_STILL_ABSENT          = "Supervision toujours absente — en attente de rétablissement"
 SM1_TCP_DROP              = "Connexion TCP perdue — tentative de reconnexion (depuis état {prev_state})"
 SM1_NAK_TIMESTAMP         = "Échec supervision, essai {strike}/3 — trame refusée par la télésurveillance (NAK)"
-SM1_NAK_BAD               = "Réponse invalide de la télésurveillance — NAK non décodable (strike {strike}/3)"
+SM1_NAK_BAD               = "Réponse invalide de la télésurveillance — NAK non décodable (essai {strike}/3)"
 SM1_LOST                  = T3_PREFIX + "Supervision perdue — 3 tentatives sans réponse (T3 notification envoyée)"
 SM1_TCP_RECONNECT_FAIL_1  = "Reconnexion TCP {attempt}/{max} échouée : {error}"
 SM1_NO_NETWORK            = T3_PREFIX + "Réseau injoignable après {n} tentatives — arrêt du démon"
