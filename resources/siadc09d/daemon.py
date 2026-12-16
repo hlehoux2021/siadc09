@@ -2058,8 +2058,8 @@ class SIADaemon(BaseDaemon):
                     info_msg = SM1_STILL_ABSENT
                 getattr(self._logger, level)(info_msg)
                 self._logger.debug(
-                    f"Supervision timeout: account={ACCOUNT_MASK}, "
-                    f"seq={t_ctx['seq']}, strike={strike}, elapsed={elapsed_s:.2f}s, "
+                    f"Supervision failure: account={ACCOUNT_MASK}, "
+                    f"seq={t_ctx['seq']}, strike={strike}, cause={cause}, elapsed={elapsed_s:.2f}s, "
                     f"prev_state={t_ctx['prev_state']}, "
                     f"t3_fired={t_ctx['t3_just_fired']}"
                 )

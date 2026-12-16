@@ -55,22 +55,35 @@ SM1_CONFIG_ERROR_FR: Final[str] = "Clé de chiffrement invalide"  # Story 1-5 AC
 SM1_STATE_CHANGE: Final[str] = "Supervision : {old} → {new}"
 SM1_STARTING: Final[str] = "Démarrage — connexion à la télésurveillance en cours"
 SM1_CONNECTED: Final[str] = "Connexion à la télésurveillance établie"
-SM1_RECOVERED: Final[str] = "Supervision rétablie après {prev_strike} timeout(s)"
+SM1_RECOVERED: Final[str] = "Supervision rétablie après {prev_strike} échec(s)"
 SM1_RP_CONFIRMED: Final[str] = "Test cyclique (RP) confirmé par la télésurveillance"
 SM1_SUPERVISION_DISABLED: Final[str] = (
     "Supervision désactivée (format « none ») — aucune trame de supervision envoyée"
 )
-SM1_TIMEOUT_STARTUP: Final[str] = "Timeout supervision au démarrage (strike {strike}/3) — nouvelle tentative"
-SM1_TIMEOUT_WARNING: Final[str] = "Timeout supervision (strike {strike}/3) — nouvelle tentative"
-SM1_TIMEOUT_STARTUP_NETWORK: Final[str] = (
-    "Timeout supervision au démarrage (strike {strike}/3) — erreur réseau, nouvelle tentative"
+SM1_TIMEOUT_STARTUP: Final[str] = (
+    "Échec supervision au démarrage, essai {strike}/3 — pas de réponse de la télésurveillance, "
+    "nouvel essai au prochain cycle"
 )
-SM1_TIMEOUT_NETWORK: Final[str] = "Timeout supervision (strike {strike}/3) — erreur réseau, nouvelle tentative"
+SM1_TIMEOUT_WARNING: Final[str] = (
+    "Échec supervision, essai {strike}/3 — pas de réponse de la télésurveillance, "
+    "nouvel essai au prochain cycle"
+)
+SM1_TIMEOUT_STARTUP_NETWORK: Final[str] = (
+    "Échec supervision au démarrage, essai {strike}/3 — télésurveillance injoignable "
+    "(erreur réseau), nouvel essai au prochain cycle"
+)
+SM1_TIMEOUT_NETWORK: Final[str] = (
+    "Échec supervision, essai {strike}/3 — télésurveillance injoignable "
+    "(erreur réseau), nouvel essai au prochain cycle"
+)
 SM1_RP_TIMEOUT_NETWORK: Final[str] = (
-    "Test cyclique (RP) (strike {strike}/3) — erreur réseau, nouvelle tentative"
+    "Échec du test cyclique (RP), essai {strike}/3 — télésurveillance injoignable "
+    "(erreur réseau), nouvel essai au prochain cycle"
 )
 SM1_STILL_ABSENT: Final[str] = "Supervision toujours absente — en attente de rétablissement"
-SM1_NAK_TIMESTAMP: Final[str] = "NAK supervision (strike {strike}/3) — trame refusée par la télésurveillance"
+SM1_NAK_TIMESTAMP: Final[str] = (
+    "Échec supervision, essai {strike}/3 — trame refusée par la télésurveillance (NAK)"
+)
 SM1_NAK_RESEND: Final[str] = (
     "NAK supervision — renvoi immédiat avec horodatage mis à jour ({attempt}/{max})"
 )

@@ -27,8 +27,8 @@ ENGLISH_MARKERS = re.compile(
     r"successful|dropped|the|with|after|attempt|no usable)\b",
     re.IGNORECASE,
 )
-# French texts legitimately containing a word from the list above ("Timeout supervision ...").
-ALLOWED = ("Timeout supervision", "timeout(s)")
+# French texts legitimately containing a word from the list above ("erreur réseau").
+ALLOWED = ("erreur réseau",)
 
 
 @pytest.fixture

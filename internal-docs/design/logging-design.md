@@ -57,7 +57,7 @@ DEBUG: SM1: INIT→HEALTHY | seq=001 strike=0 | ACK: seq=001 crc_format=hex raw=
 INFO:  Alarme intrusion envoyée vers la télésurveillance (zone: Salon)
 DEBUG: [→ CSR] SIA-DCS | acct=******* seq=007 event=BA zone=Salon ts_sia=14:32:11,03-06-2026 | raw=0a30...
 
-WARNING: Timeout supervision (strike 1/3) — nouvelle tentative
+WARNING: Échec supervision, essai 1/3 — pas de réponse de la télésurveillance, nouvel essai au prochain cycle
 DEBUG:   SM1: HEALTHY→DEGRADED | seq=012 strike=1 elapsed=45000ms | no response
 ```
 
@@ -102,21 +102,21 @@ Every transition produces an INFO/WARNING/ERROR line (human-friendly) and a DEBU
 | | | `DEBUG` | `SM1: →INIT \| csr={ip}:{port} transport={tcp\|udp} supervision_interval={n}s` |
 | `INITIALIZING → HEALTHY` | First supervision ACK | `INFO` | `Connexion à la télésurveillance établie` |
 | | | `DEBUG` | `SM1: INIT→HEALTHY \| seq={n} strike=0 \| ACK: crc_format={hex\|bin} raw={hex}` |
-| `INITIALIZING → DEGRADED` | First timeout (strike=1) | `WARNING` | `Timeout supervision au démarrage (strike 1/3) — nouvelle tentative` |
+| `INITIALIZING → DEGRADED` | First timeout (strike=1) | `WARNING` | `Échec supervision au démarrage, essai 1/3 — pas de réponse de la télésurveillance, nouvel essai au prochain cycle` |
 | | | `DEBUG` | `SM1: INIT→DEGRADED \| seq={n} strike=1 elapsed={t}ms \| no response` |
-| `HEALTHY → DEGRADED` | Timeout (strike=1) | `WARNING` | `Timeout supervision (strike 1/3) — nouvelle tentative` |
+| `HEALTHY → DEGRADED` | Timeout (strike=1) | `WARNING` | `Échec supervision, essai 1/3 — pas de réponse de la télésurveillance, nouvel essai au prochain cycle` |
 | | | `DEBUG` | `SM1: HEALTHY→DEGRADED \| seq={n} strike=1 elapsed={t}ms \| no response` |
-| `HEALTHY → DEGRADED` | Parseable NAK (strike=1) | `WARNING` | `NAK supervision (strike 1/3) — trame refusée par la télésurveillance` |
+| `HEALTHY → DEGRADED` | Parseable NAK (strike=1) | `WARNING` | `Échec supervision, essai 1/3 — trame refusée par la télésurveillance (NAK)` |
 | | | `DEBUG` | `SM1: HEALTHY→DEGRADED \| seq={n} strike=1 cause=nak_timestamp \| NAK: raw={hex}` |
-| `DEGRADED → DEGRADED` | Timeout (strike=2) | `WARNING` | `Timeout supervision (strike 2/3) — nouvelle tentative` |
+| `DEGRADED → DEGRADED` | Timeout (strike=2) | `WARNING` | `Échec supervision, essai 2/3 — pas de réponse de la télésurveillance, nouvel essai au prochain cycle` |
 | | | `DEBUG` | `SM1: DEGRADED→DEGRADED \| seq={n} strike=2 elapsed={t}ms \| no response` |
-| `DEGRADED → DEGRADED` | Parseable NAK (strike=2) | `WARNING` | `NAK supervision (strike 2/3) — trame refusée par la télésurveillance` |
+| `DEGRADED → DEGRADED` | Parseable NAK (strike=2) | `WARNING` | `Échec supervision, essai 2/3 — trame refusée par la télésurveillance (NAK)` |
 | | | `DEBUG` | `SM1: DEGRADED→DEGRADED \| seq={n} strike=2 cause=nak_timestamp \| NAK: raw={hex}` |
 | `DEGRADED → DEGRADED` | Timeout (strike=3, T3 fires) | `ERROR` | `CRITIQUE — Supervision perdue — 3 tentatives sans réponse (T3 notification envoyée)` |
 | | | `DEBUG` | `SM1: DEGRADED→DEGRADED \| seq={n} strike=3 elapsed={t}ms \| no response \| T3 fired` |
 | `DEGRADED → DEGRADED` | Timeout (strike already 3, subsequent) | `WARNING` | `Supervision toujours absente — en attente de rétablissement` |
 | | | `DEBUG` | `SM1: DEGRADED(3) \| seq={n} elapsed={t}ms \| no response \| T3 already fired` |
-| `DEGRADED → HEALTHY` | ACK, strike reset | `INFO` | `Supervision rétablie après {prev_strike} timeout(s)` |
+| `DEGRADED → HEALTHY` | ACK, strike reset | `INFO` | `Supervision rétablie après {prev_strike} échec(s)` |
 | | | `DEBUG` | `SM1: DEGRADED→HEALTHY \| seq={n} prev_strike={n} strike=0 \| ACK: crc_format={hex\|bin} raw={hex}` |
 | `{any} → TCP_RECONNECTING` | TCP drop | `WARNING` | `Connexion TCP perdue — tentative de reconnexion (depuis état {prev_state})` |
 | | | `DEBUG` | `SM1: {prev}→TCP_RECONNECTING \| errno={e} csr={ip}:{port}` |
@@ -132,7 +132,7 @@ Every transition produces an INFO/WARNING/ERROR line (human-friendly) and a DEBU
 >   `SM1_STATE_CHANGE` line `Supervision : {ancien libellé} → {nouveau libellé}` (French state labels).
 >   Recovery (`SM1_RECOVERED`) and first connection (`SM1_CONNECTED`) never add a generic line.
 > - A retried transport error is a WARNING, folded into the strike line
->   (`Timeout supervision (strike n/3) — erreur réseau, nouvelle tentative`, cause in DEBUG);
+>   (`Échec supervision, essai n/3 — télésurveillance injoignable (erreur réseau), nouvel essai au prochain cycle`, cause in DEBUG);
 >   a lost state or an impossible send (frame not built, key rejected) is an ERROR.
 > - Strike 3: ERROR `SM1_LOST` once (`t3_just_fired`), then WARNING `SM1_STILL_ABSENT`.
 > - TCP probes: WARNING at each failure, ERROR only when abandoned (`SM1_NO_NETWORK`).
@@ -147,12 +147,12 @@ Every transition produces an INFO/WARNING/ERROR line (human-friendly) and a DEBU
 
 | Event | Level | Log line (French) |
 |---|---|---|
-| Parseable NAK (`SM1_NAK_TIMESTAMP`) | `WARNING` | `NAK supervision (strike {n}/3) — trame refusée par la télésurveillance` |
+| Parseable NAK (`SM1_NAK_TIMESTAMP`) | `WARNING` | `Échec supervision, essai {n}/3 — trame refusée par la télésurveillance (NAK)` |
 | Unparseable NAK (`SM1_NAK_BAD`) | `WARNING` | `Réponse invalide de la télésurveillance — NAK non décodable (strike {n}/3)` |
 | DUH (`SM1_DUH`) | `ERROR` | `DUH de la télésurveillance (strike {n}/3) — trame reçue mais non traitée, pas de renvoi` |
 | NAK re-send (`SM1_NAK_RESEND`) | `WARNING` | `NAK supervision — renvoi immédiat avec horodatage mis à jour ({n}/{max})` |
 | NAK timestamp too far / unusable (`SM1_NAK_TS_TOO_FAR`, `SM1_NAK_TS_MISSING`) | `WARNING` | `Horodatage du NAK … — ignoré, renvoi avec l'heure UTC courante` / `NAK sans horodatage exploitable — …` |
-| Transport error, supervision or RP (`SM1_TIMEOUT_NETWORK`, `SM1_TIMEOUT_STARTUP_NETWORK`, `SM1_RP_TIMEOUT_NETWORK`) | `WARNING` | strike line with `erreur réseau, nouvelle tentative` |
+| Transport error, supervision or RP (`SM1_TIMEOUT_NETWORK`, `SM1_TIMEOUT_STARTUP_NETWORK`, `SM1_RP_TIMEOUT_NETWORK`) | `WARNING` | attempt line with `télésurveillance injoignable (erreur réseau), nouvel essai au prochain cycle` |
 | Probe timeout (`SM1_TCP_PROBE_TIMEOUT`) | `WARNING` | `Reconnexion TCP {a}/{max} : délai dépassé ({s} s)` |
 | Supervision / RP frame not built (`SM1_ENCODE_ERROR`, `SM1_RP_ENCODE_ERROR`) | `ERROR` | `Trame de supervision non construite : {error}` / `Trame de test cyclique (RP) non construite : {error}` |
 | Key rejected at start (`SM1_KEY_REJECTED`) | `ERROR` | `Chiffrement activé mais clé rejetée : {reason} — aucune trame ne sera envoyée` |
@@ -650,13 +650,13 @@ SIA_NULL_CODE: Final[str] = "NULL"
 # --- SM1 transitions ---
 SM1_STARTING              = "Démarrage — connexion à la télésurveillance en cours"
 SM1_CONNECTED             = "Connexion à la télésurveillance établie"
-SM1_RECOVERED             = "Supervision rétablie après {prev_strike} timeout(s)"
+SM1_RECOVERED             = "Supervision rétablie après {prev_strike} échec(s)"
 SM1_TCP_RECONNECTED       = "Connexion TCP rétablie — vérification supervision en cours"
-SM1_TIMEOUT_STARTUP       = "Timeout supervision au démarrage (strike 1/3) — nouvelle tentative"
-SM1_TIMEOUT_WARNING       = "Timeout supervision (strike {strike}/3) — nouvelle tentative"
+SM1_TIMEOUT_STARTUP       = "Échec supervision au démarrage, essai {strike}/3 — pas de réponse de la télésurveillance, nouvel essai au prochain cycle"
+SM1_TIMEOUT_WARNING       = "Échec supervision, essai {strike}/3 — pas de réponse de la télésurveillance, nouvel essai au prochain cycle"
 SM1_STILL_ABSENT          = "Supervision toujours absente — en attente de rétablissement"
 SM1_TCP_DROP              = "Connexion TCP perdue — tentative de reconnexion (depuis état {prev_state})"
-SM1_NAK_TIMESTAMP         = "NAK supervision (strike {strike}/3) — trame refusée par la télésurveillance"
+SM1_NAK_TIMESTAMP         = "Échec supervision, essai {strike}/3 — trame refusée par la télésurveillance (NAK)"
 SM1_NAK_BAD               = "Réponse invalide de la télésurveillance — NAK non décodable (strike {strike}/3)"
 SM1_LOST                  = T3_PREFIX + "Supervision perdue — 3 tentatives sans réponse (T3 notification envoyée)"
 SM1_TCP_RECONNECT_FAIL_1  = "Reconnexion TCP {attempt}/{max} échouée : {error}"

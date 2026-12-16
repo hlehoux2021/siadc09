@@ -644,8 +644,8 @@ async def test_sm1_transitions_emit_french_info_and_english_debug(daemon_no_star
     SM1 transitions emit dual-line logging: French INFO + English DEBUG.
 
     Expected result:
-    - French WARNING line for the failed request (e.g., "Timeout supervision (strike 1/3)")
-    - English DEBUG lines present (e.g., "Supervision timeout")
+    - French WARNING line for the failed request (e.g., "Échec supervision, essai 1/3")
+    - English DEBUG lines present (e.g., "Supervision failure")
     """
     daemon = daemon_no_start
     daemon._sm1_state = SM1State.HEALTHY
@@ -665,15 +665,15 @@ async def test_sm1_transitions_emit_french_info_and_english_debug(daemon_no_star
 
     # Assert: French WARNING line present (a failed request that is retried)
     warning_records = [r for r in caplog.records if r.levelno == logging.WARNING]
-    assert any("Timeout supervision (strike 1/3)" in r.message for r in warning_records), (
+    assert any("Échec supervision, essai 1/3" in r.message for r in warning_records), (
         f"Expected French WARNING log about supervision, got: {[r.message for r in warning_records]}"
     )
 
     # Assert: English DEBUG line present
     debug_records = [r for r in caplog.records if r.levelno == logging.DEBUG]
-    assert any("supervision timeout" in r.message.lower() or "strike" in r.message.lower()
+    assert any("supervision failure" in r.message.lower() or "strike" in r.message.lower()
                for r in debug_records), (
-        f"Expected English DEBUG log about timeout/strike, got: {[r.message for r in debug_records]}"
+        f"Expected English DEBUG log about failure/strike, got: {[r.message for r in debug_records]}"
     )
 
 

@@ -282,8 +282,8 @@ be consistent per error type (same error = same title) and distinct across types
 
 | Code | Title |
 |------|-------|
-| `supervision_timeout` | `siaDC09 — Timeout supervision (auto-résolu)` |
-| `supervision_nak` | `siaDC09 — NAK supervision (trame refusée — auto-résolu)` |
+| `supervision_timeout` | `siaDC09 — Échec supervision` |
+| `supervision_nak` | `siaDC09 — Échec supervision (trame refusée)` |
 | `bad_csr_response` | `siaDC09 — Réponse incompréhensible de la centrale` |
 | `supervision_disconnected` | `siaDC09 — ` + T3_PREFIX + `Supervision perdue` |
 | `event_failed` | `siaDC09 — ` + T3_PREFIX + `Alarme non transmise` |
@@ -295,11 +295,13 @@ be consistent per error type (same error = same title) and distinct across types
 
 ```
 supervision_timeout:
-  "Timeout supervision auto-résolu (strike {strike_count}/3).
+  "Échec de la supervision, essai {strike_count}/3.
+   La centrale ne répond pas, prochain essai au prochain cycle.
    Centrale: {csr_address} ({transport})."
 
 supervision_nak:
-  "NAK supervision (strike {strike_count}/3) — la centrale a rejeté l'horodatage du message.
+  "Échec de la supervision, essai {strike_count}/3 — la centrale a refusé la trame
+   (cause non précisée par la centrale).
    Centrale: {csr_address} ({transport})."
 ```
 
