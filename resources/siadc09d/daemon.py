@@ -85,6 +85,7 @@ from .messages import (
     SM1_RECOVERED,
     SM1_RP_CONFIRMED,
     SM1_RP_ENCODE_ERROR,
+    SM1_RP_TIMEOUT,
     SM1_RP_TIMEOUT_NETWORK,
     SM1_STARTING,
     SM1_STATE_CHANGE,
@@ -168,7 +169,7 @@ class SM1AckLogCtx(TypedDict):
 
 class _SM1TimeoutCause(TypedDict, total=False):
     """Optional key of SM1TimeoutLogCtx (Python 3.10 has no NotRequired)."""
-    cause: Literal["transport_error", "rp_transport_error"]  # network failure, not a silent timeout
+    cause: Literal["transport_error", "rp_transport_error", "rp_timeout"]  # rp_*: missed RP cyclic test
 
 
 class SM1TimeoutLogCtx(_SM1TimeoutCause):
@@ -350,6 +351,7 @@ RP_SEND_TIMEOUT_S: Final[float] = 10.0
 # Delay before the next RP when the CSR received nothing (timeout, transport error, TCP
 # drop): the station tolerates only a few minutes, so a long rp_interval_s must not apply.
 RP_RETRY_DELAY_S: Final[float] = 60.0
+_RP_TIMEOUT_CAUSES: Final[frozenset[str]] = frozenset({"rp_transport_error", "rp_timeout"})
 # The FTPS password reaches the daemon by environment, never on the command line (18.6).
 FTPS_PASSWORD_ENV: Final[str] = "SIA_FTPS_PASSWORD"
 # Slack on top of FTPS_TIMEOUT_S for the whole blocking upload (several socket steps).
@@ -1765,7 +1767,7 @@ class SIADaemon(BaseDaemon):
     async def _handle_supervision_timeout(
         self,
         elapsed_ms: float,
-        cause: Literal["transport_error", "rp_transport_error"] | None = None,
+        cause: Literal["transport_error", "rp_transport_error", "rp_timeout"] | None = None,
     ) -> None:
         """Handle timeout: increment strike, dispatch T1/T3, log.
 
@@ -1791,9 +1793,18 @@ class SIADaemon(BaseDaemon):
         # Update SM1 state based on strike
         t3_just_fired = await self._update_sm1_from_strike()
 
-        # Fire T1 only at strike=1 (first timeout, user-actionable)
-        # Don't repeat T1 at strike=2; strike=3 fires T3 instead
-        if self._strike_counter == 1:
+        # Supervision: T1 only at strike=1 (first timeout, user-actionable); strike=3 fires T3.
+        # Missed RP: T1 at every strike below the cap, with its own wording and retry delay —
+        # the strike counter is shared, so strike 1 may well have been a supervision failure.
+        is_rp = cause in _RP_TIMEOUT_CAUSES
+        if is_rp and self._strike_counter < STRIKE_CAP:
+            self._notify(ErrorCode.SUPERVISION_TIMEOUT, SM1TimeoutCtx(
+                elapsed_ms=elapsed_ms,
+                strike_count=self._strike_counter,
+                supervision_interval_s=self._preset.supervision_interval_s,
+                rp_retry_delay_s=RP_RETRY_DELAY_S,
+            ))
+        elif not is_rp and self._strike_counter == 1:
             self._notify(ErrorCode.SUPERVISION_TIMEOUT, SM1TimeoutCtx(
                 elapsed_ms=elapsed_ms,
                 strike_count=self._strike_counter,
@@ -2050,11 +2061,13 @@ class SIADaemon(BaseDaemon):
                     startup = t_ctx["prev_state"] is SM1State.INITIALIZING
                     if cause == "rp_transport_error":
                         template = SM1_RP_TIMEOUT_NETWORK
+                    elif cause == "rp_timeout":
+                        template = SM1_RP_TIMEOUT
                     elif cause == "transport_error":
                         template = SM1_TIMEOUT_STARTUP_NETWORK if startup else SM1_TIMEOUT_NETWORK
                     else:
                         template = SM1_TIMEOUT_STARTUP if startup else SM1_TIMEOUT_WARNING
-                    info_msg = template.format(strike=strike)
+                    info_msg = template.format(strike=strike, retry_s=f"{RP_RETRY_DELAY_S:g}")
                 elif t_ctx["t3_just_fired"]:
                     level = "error"  # T3 fires once: later cycles are WARNING
                     info_msg = SM1_LOST
@@ -2782,7 +2795,7 @@ class SIADaemon(BaseDaemon):
         elif status == "timeout":
             self._rp_retry_pending = True
             self._note_rp_outcome("Sans réponse de la centrale")
-            await self._handle_supervision_timeout(elapsed_ms)
+            await self._handle_supervision_timeout(elapsed_ms, cause="rp_timeout")
         elif status == "tcp_drop":
             self._rp_retry_pending = True
             await self._handle_supervision_tcp_drop()

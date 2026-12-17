@@ -107,6 +107,30 @@ def test_event_failed_message_names_cancel_or_disarm_not_alarme(
     assert expected_object in payload["message"], payload["message"]
 
 
+def test_supervision_timeout_message_for_a_missed_rp_names_the_cyclic_test_and_retry_delay() -> None:
+    """
+    A missed RP reuses SUPERVISION_TIMEOUT but must not read as a supervision failure.
+
+    Expected result:
+    - rp_retry_delay_s set: title and message name the cyclic test (RP) and the retry delay
+    - rp_retry_delay_s absent: the supervision wording is unchanged
+    """
+    from resources.siadc09d.error_handler import build_notification
+
+    base = {"csr_address": "10.0.0.1:10002", "transport": "tcp", "strike_count": 2}
+    rp = build_notification(ErrorCode.SUPERVISION_TIMEOUT, {**base, "rp_retry_delay_s": 60.0})
+    supervision = build_notification(ErrorCode.SUPERVISION_TIMEOUT, base)
+    # Assert: RP title and message name the cyclic test, strike and delay
+    assert rp["title"] == "siaDC09 — Échec du test cyclique", rp["title"]
+    assert "Échec du test cyclique (RP), essai 2/3" in rp["message"], rp["message"]
+    assert "nouvel essai dans 60 s" in rp["message"], rp["message"]
+    # Assert: both wordings share the logical_id, so one recovery resolves both
+    assert rp["logical_id"] == supervision["logical_id"] == "supervision_timeout"
+    # Assert: supervision wording unchanged
+    assert supervision["title"] == "siaDC09 — Échec supervision", supervision["title"]
+    assert "prochain essai au prochain cycle" in supervision["message"], supervision["message"]
+
+
 def test_event_failed_message_shows_inconnu_not_none_when_user_number_is_none() -> None:
     """
     Code review finding (2026-09-26): EventFailedCtx.user_number defaults to None, and

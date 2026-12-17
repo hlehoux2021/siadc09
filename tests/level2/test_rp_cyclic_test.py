@@ -274,6 +274,50 @@ async def test_rp_transport_error_counts_as_timeout() -> None:
 
 
 @pytest.mark.asyncio
+async def test_rp_failures_notify_at_each_strike_below_the_cap() -> None:
+    """
+    A missed RP notifies at every strike below the cap, unlike supervision (strike 1 only).
+
+    Expected result:
+    - strikes 1 and 2: one SUPERVISION_TIMEOUT each, carrying rp_retry_delay_s
+    - strike 3: SUPERVISION_DISCONNECTED (T3) only, no further T1
+    """
+    daemon = _make_daemon()
+    daemon._sia_transport.send_frame = AsyncMock(return_value={"status": "timeout", "raw_nak": None})
+    for _ in range(3):
+        await daemon._send_rp()
+    calls = daemon._notify.call_args_list
+    t1 = [c.args for c in calls if c.args[0] == ErrorCode.SUPERVISION_TIMEOUT]
+    # Assert: two T1, one per strike below the cap
+    assert [ctx.strike_count for _, ctx in t1] == [1, 2]
+    # Assert: both carry the RP retry delay
+    assert all(ctx.rp_retry_delay_s == RP_RETRY_DELAY_S for _, ctx in t1)
+    # Assert: T3 at strike 3
+    assert [c.args[0] for c in calls].count(ErrorCode.SUPERVISION_DISCONNECTED) == 1
+
+
+@pytest.mark.asyncio
+async def test_rp_failure_after_a_supervision_failure_still_notifies() -> None:
+    """
+    Regression (2026-12-17 log): supervision strike 1 then RP strike 2 sent no message_center.
+
+    Expected result:
+    - supervision strike 1: T1 without retry delay
+    - RP strike 2: a second T1 with the RP retry delay
+    """
+    daemon = _make_daemon()
+    daemon._sia_transport.send_frame = AsyncMock(return_value={"status": "timeout", "raw_nak": None})
+    await daemon._handle_supervision_timeout(5000.0, cause="transport_error")
+    await daemon._send_rp()
+    ctxs = [c.args[1] for c in daemon._notify.call_args_list]
+    # Assert: two notifications, strikes 1 and 2
+    assert [ctx.strike_count for ctx in ctxs] == [1, 2]
+    # Assert: the first one is the supervision wording, the second the RP one
+    assert ctxs[0].rp_retry_delay_s is None
+    assert ctxs[1].rp_retry_delay_s == RP_RETRY_DELAY_S
+
+
+@pytest.mark.asyncio
 async def test_rp_loop_first_frame_before_sleep_then_period_after_exchange() -> None:
     """
     The first RP is enqueued before any sleep; the sleep starts only after the exchange ends.

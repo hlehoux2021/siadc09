@@ -230,3 +230,24 @@ async def test_rp_transport_error_is_one_network_warning(daemon, caplog):
     assert len(warnings) == 1 and "réseau" in warnings[0]
     # Expected: no ERROR for a retried transport error
     assert _lines(caplog, "ERROR") == []
+    # Expected: the retry delay is the RP one, not "the next cycle"
+    assert "nouvel essai dans 60 s" in warnings[0] and "prochain cycle" not in warnings[0]
+
+
+@pytest.mark.asyncio
+async def test_rp_silent_timeout_is_one_rp_warning(daemon, caplog):
+    """Scenario: the CSR never answers an RP (status timeout, no transport error).
+
+    Expected result:
+    - one WARNING naming the cyclic test (not the supervision) and the 60 s retry
+    """
+    daemon._send_raw = AsyncMock(return_value={"status": "timeout", "raw_nak": None})
+
+    await daemon._send_rp()
+
+    warnings = _lines(caplog, "WARNING")
+    # Expected: one RP strike line with the retry delay
+    assert len(warnings) == 1
+    assert "Échec du test cyclique (RP), essai 1/3" in warnings[0]
+    assert "pas de réponse de la télésurveillance" in warnings[0]
+    assert "nouvel essai dans 60 s" in warnings[0]

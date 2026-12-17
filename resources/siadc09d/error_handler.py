@@ -213,6 +213,7 @@ class SM1TimeoutCtx:
     elapsed_ms: float
     strike_count: int
     supervision_interval_s: float
+    rp_retry_delay_s: float | None = None  # set when the missed frame is an RP cyclic test
 
 
 @dataclass(frozen=True)
@@ -481,9 +482,15 @@ def build_notification(code: ErrorCode, context: dict[str, Any]) -> Notification
         else "siaDC09 — Réponse incompréhensible de la centrale"
     )
 
+    # A missed RP cyclic test reuses SUPERVISION_TIMEOUT with its own wording and retry delay.
+    _rp_retry_delay_s = context.get("rp_retry_delay_s")
+
     # Titles stay constant per error type: the notification queue dedups on them.
     title_map: dict[ErrorCode, str] = {
-        ErrorCode.SUPERVISION_TIMEOUT: "siaDC09 — Échec supervision",
+        ErrorCode.SUPERVISION_TIMEOUT: (
+            "siaDC09 — Échec du test cyclique" if _rp_retry_delay_s is not None
+            else "siaDC09 — Échec supervision"
+        ),
         ErrorCode.SUPERVISION_NAK: "siaDC09 — Échec supervision (trame refusée)",
         ErrorCode.BAD_CSR_RESPONSE: _bad_csr_title,
         ErrorCode.SUPERVISION_DISCONNECTED: "siaDC09 — Supervision perdue",
@@ -499,9 +506,17 @@ def build_notification(code: ErrorCode, context: dict[str, Any]) -> Notification
 
     message_map: dict[ErrorCode, str] = {
         ErrorCode.SUPERVISION_TIMEOUT: (
-            f"Échec de la supervision, essai {strike_count}/3.\n"
-            "La centrale ne répond pas, prochain essai au prochain cycle.\n"
-            f"Centrale: {csr_address} ({transport})."
+            (
+                f"Échec du test cyclique (RP), essai {strike_count}/3.\n"
+                f"La centrale ne répond pas, nouvel essai dans {_rp_retry_delay_s:g} s.\n"
+                f"Centrale: {csr_address} ({transport})."
+            )
+            if _rp_retry_delay_s is not None
+            else (
+                f"Échec de la supervision, essai {strike_count}/3.\n"
+                "La centrale ne répond pas, prochain essai au prochain cycle.\n"
+                f"Centrale: {csr_address} ({transport})."
+            )
         ),
         ErrorCode.SUPERVISION_NAK: (
             f"Échec de la supervision, essai {strike_count}/3 — la centrale a refusé "
@@ -740,6 +755,7 @@ def _context_to_dict(ctx: NotificationContext | None) -> dict | None:
             "elapsed_ms": ctx.elapsed_ms,
             "strike_count": ctx.strike_count,
             "supervision_interval_s": ctx.supervision_interval_s,
+            "rp_retry_delay_s": ctx.rp_retry_delay_s,
         }
 
     # SM1NakCtx: NAK frame and timestamp parsing result

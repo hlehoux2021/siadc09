@@ -76,9 +76,14 @@ SM1_TIMEOUT_NETWORK: Final[str] = (
     "Échec supervision, essai {strike}/3 — télésurveillance injoignable "
     "(erreur réseau), nouvel essai au prochain cycle"
 )
+# {retry_s} = RP_RETRY_DELAY_S: a missed RP is retried after that delay, not at the next cycle.
 SM1_RP_TIMEOUT_NETWORK: Final[str] = (
     "Échec du test cyclique (RP), essai {strike}/3 — télésurveillance injoignable "
-    "(erreur réseau), nouvel essai au prochain cycle"
+    "(erreur réseau), nouvel essai dans {retry_s} s"
+)
+SM1_RP_TIMEOUT: Final[str] = (
+    "Échec du test cyclique (RP), essai {strike}/3 — pas de réponse de la télésurveillance, "
+    "nouvel essai dans {retry_s} s"
 )
 SM1_STILL_ABSENT: Final[str] = "Supervision toujours absente — en attente de rétablissement"
 SM1_NAK_TIMESTAMP: Final[str] = (

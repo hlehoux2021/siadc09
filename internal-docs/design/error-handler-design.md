@@ -282,7 +282,7 @@ be consistent per error type (same error = same title) and distinct across types
 
 | Code | Title |
 |------|-------|
-| `supervision_timeout` | `siaDC09 — Échec supervision` |
+| `supervision_timeout` | `siaDC09 — Échec supervision` (`siaDC09 — Échec du test cyclique` for a missed RP) |
 | `supervision_nak` | `siaDC09 — Échec supervision (trame refusée)` |
 | `bad_csr_response` | `siaDC09 — Réponse incompréhensible de la centrale` |
 | `supervision_disconnected` | `siaDC09 — ` + T3_PREFIX + `Supervision perdue` |
@@ -298,6 +298,13 @@ supervision_timeout:
   "Échec de la supervision, essai {strike_count}/3.
    La centrale ne répond pas, prochain essai au prochain cycle.
    Centrale: {csr_address} ({transport})."
+
+supervision_timeout, missed RP cyclic test (SM1TimeoutCtx.rp_retry_delay_s set):
+  "Échec du test cyclique (RP), essai {strike_count}/3.
+   La centrale ne répond pas, nouvel essai dans {rp_retry_delay_s} s.
+   Centrale: {csr_address} ({transport})."
+  Fired at every strike below 3 (supervision: strike 1 only); same logical_id, so one
+  recovery resolves both.
 
 supervision_nak:
   "Échec de la supervision, essai {strike_count}/3 — la centrale a refusé la trame

@@ -152,7 +152,8 @@ Every transition produces an INFO/WARNING/ERROR line (human-friendly) and a DEBU
 | DUH (`SM1_DUH`) | `ERROR` | `DUH de la télésurveillance (essai {n}/3) — trame reçue mais non traitée, pas de renvoi` |
 | NAK re-send (`SM1_NAK_RESEND`) | `WARNING` | `NAK supervision — renvoi immédiat avec horodatage mis à jour ({n}/{max})` |
 | NAK timestamp too far / unusable (`SM1_NAK_TS_TOO_FAR`, `SM1_NAK_TS_MISSING`) | `WARNING` | `Horodatage du NAK … — ignoré, renvoi avec l'heure UTC courante` / `NAK sans horodatage exploitable — …` |
-| Transport error, supervision or RP (`SM1_TIMEOUT_NETWORK`, `SM1_TIMEOUT_STARTUP_NETWORK`, `SM1_RP_TIMEOUT_NETWORK`) | `WARNING` | attempt line with `télésurveillance injoignable (erreur réseau), nouvel essai au prochain cycle` |
+| Transport error, supervision (`SM1_TIMEOUT_NETWORK`, `SM1_TIMEOUT_STARTUP_NETWORK`) | `WARNING` | attempt line with `télésurveillance injoignable (erreur réseau), nouvel essai au prochain cycle` |
+| Missed RP: transport error (`SM1_RP_TIMEOUT_NETWORK`) / no answer (`SM1_RP_TIMEOUT`) | `WARNING` | `Échec du test cyclique (RP), essai {n}/3 — télésurveillance injoignable (erreur réseau), nouvel essai dans 60 s` / `… — pas de réponse de la télésurveillance, nouvel essai dans 60 s` (delay = `RP_RETRY_DELAY_S`, not the next cycle) |
 | Probe timeout (`SM1_TCP_PROBE_TIMEOUT`) | `WARNING` | `Reconnexion TCP {a}/{max} : délai dépassé ({s} s)` |
 | Supervision / RP frame not built (`SM1_ENCODE_ERROR`, `SM1_RP_ENCODE_ERROR`) | `ERROR` | `Trame de supervision non construite : {error}` / `Trame de test cyclique (RP) non construite : {error}` |
 | Key rejected at start (`SM1_KEY_REJECTED`) | `ERROR` | `Chiffrement activé mais clé rejetée : {reason} — aucune trame ne sera envoyée` |
