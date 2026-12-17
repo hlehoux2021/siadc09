@@ -1,6 +1,13 @@
 # Changelog plugin Télésurveillance SIA DC-09
 
 
+# Version 1.0.2 (beta)
+
+- **Test cyclique plus réactif** : si le test cyclique n'obtient aucune réponse de la centrale (délai dépassé, erreur réseau, connexion coupée), le démon réessaie après 60 s au lieu d'attendre tout l'intervalle configuré.
+- **Messages de supervision plus clairs** : « échec » et « essai N/3 » remplacent « timeout » et « strike » dans le log et les notifications ; les échecs du test cyclique indiquent le nouvel essai dans 60 s.
+- **Notifications** : un échec du test cyclique vous prévient à chaque essai manqué (jusqu'à 3), même après un échec de supervision.
+- Aucune migration ; redémarrez le démon après la mise à jour et vérifiez dans le log la ligne `Démon SIA DC-09 version 1.0.2`.
+
 # Version 1.0.1 (beta)
 
 - **Log du démon plus lisible** : messages en français, une ligne à chaque changement d'état de la supervision, avertissements et erreurs mieux distingués.
