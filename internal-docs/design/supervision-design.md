@@ -190,7 +190,7 @@ French texts live in `messages.py`; all lines go through `_log_sm1_supervision()
 | Strike 1-2 (timeout, NAK) | WARNING | `SM1_TIMEOUT_WARNING` / `SM1_NAK_TIMESTAMP` |
 | Strike 3, T3 just fired | ERROR | `SM1_LOST` (once, `CRITIQUE — ` prefix) |
 | Strike 3, later cycles | WARNING | `SM1_STILL_ABSENT` |
-| Transport error, retried next cycle | WARNING | strike line with "erreur réseau"; cause in DEBUG |
+| Transport error, retried next cycle (RP: after 60 s, `RP_RETRY_DELAY_S`) | WARNING | strike line with "erreur réseau"; cause in DEBUG |
 | Frame not built | ERROR | `SM1_ENCODE_ERROR`, nothing sent |
 | RP frame not built | ERROR | `SM1_RP_ENCODE_ERROR`, nothing sent (one ERROR line) |
 

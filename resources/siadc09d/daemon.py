@@ -347,6 +347,9 @@ QueueItemType = Literal["EVENT", "SUPERVISION", "RP"]
 MAX_RETRY_DEFAULT: Final[int] = 3
 # Wait for the CSR's answer to one RP frame (story 17-3); a miss is one SM1 strike.
 RP_SEND_TIMEOUT_S: Final[float] = 10.0
+# Delay before the next RP when the CSR received nothing (timeout, transport error, TCP
+# drop): the station tolerates only a few minutes, so a long rp_interval_s must not apply.
+RP_RETRY_DELAY_S: Final[float] = 60.0
 # The FTPS password reaches the daemon by environment, never on the command line (18.6).
 FTPS_PASSWORD_ENV: Final[str] = "SIA_FTPS_PASSWORD"
 # Slack on top of FTPS_TIMEOUT_S for the whole blocking upload (several socket steps).
@@ -636,6 +639,8 @@ class SIADaemon(BaseDaemon):
         # Story 17-3: released by the consumer's finally for each RP item (like supervision).
         self._rp_exchange_done: asyncio.Event = asyncio.Event()
         self._rp_exchange_done.set()
+        # Set by _send_rp when the CSR received nothing; _rp_loop then sleeps RP_RETRY_DELAY_S.
+        self._rp_retry_pending: bool = False
 
         # Last sent frame bytes — stored in _send_raw() for message_trace callbacks.
         self._last_sent_frame: bytes = b""
@@ -2692,7 +2697,8 @@ class SIADaemon(BaseDaemon):
         """Send one RP cyclic test and route the result through SM1 (story 17-3, D-1b).
 
         Same failure model as ``_send_supervision``: one attempt per cycle (the next
-        cycle is the retry), an immediate NAK re-send with updated timestamp
+        cycle is the retry, after ``RP_RETRY_DELAY_S`` when the CSR received nothing,
+        see ``_rp_loop``), an immediate NAK re-send with updated timestamp
         (§ 5.6.1.2, same wire seq § 5.5.1.5), and the SM1 handlers for the outcome. A
         missed RP is a strike, so with supervision format ``none`` it is the RP that
         drives DEGRADED, T3 and the TCP reconnect. The SM2 state, event_state and
@@ -2704,7 +2710,12 @@ class SIADaemon(BaseDaemon):
         - Timeout / transport error: ``_handle_supervision_timeout`` (one strike).
         - TCP drop: ``_handle_supervision_tcp_drop`` (reconnect, no strike).
         - Encryption key invalid: nothing sent, EVENT_FAILED (encryption_key), once per run.
+
+        When the CSR received nothing (timeout, transport error, TCP drop) the flag
+        ``_rp_retry_pending`` makes ``_rp_loop`` retry after ``RP_RETRY_DELAY_S`` instead
+        of ``rp_interval_s``. ACK, NAK and DUH keep the normal period.
         """
+        self._rp_retry_pending = False
         if self._encryption_config_error():
             first_entry = not self._encryption_config_notified
             await self._enter_encryption_config_error()
@@ -2740,6 +2751,7 @@ class SIADaemon(BaseDaemon):
                 raise  # never swallow cancellation (daemon-design.md § CancelledError safety rule)
             except (asyncio.TimeoutError, SIATransportError) as e:
                 self._logger.debug(f"SM1: RP send failed | cause={e!r}")
+                self._rp_retry_pending = True
                 self._note_rp_outcome("Sans réponse de la centrale")
                 await self._handle_supervision_timeout(
                     (time.monotonic() - send_start) * 1000, cause="rp_transport_error"
@@ -2768,9 +2780,11 @@ class SIADaemon(BaseDaemon):
             self._note_rp_outcome("Refusé par la centrale")
             await self._handle_supervision_duh(result, elapsed_ms)
         elif status == "timeout":
+            self._rp_retry_pending = True
             self._note_rp_outcome("Sans réponse de la centrale")
             await self._handle_supervision_timeout(elapsed_ms)
         elif status == "tcp_drop":
+            self._rp_retry_pending = True
             await self._handle_supervision_tcp_drop()
         await self._update_supervision_commands(with_rp_label=with_rp_label)
 
@@ -3180,7 +3194,9 @@ class SIADaemon(BaseDaemon):
         The first RP is enqueued at task start, before the first sleep. The loop
         then waits for the consumer to finish the exchange and only then sleeps
         rp_interval_s, so each period counts from the end of the previous exchange
-        and events in between do not shift it. Only started when rp_enabled.
+        and events in between do not shift it. After a failed send where the CSR
+        received nothing the wait is min(rp_interval_s, RP_RETRY_DELAY_S), so a long
+        interval does not leave the station without an RP. Only started when rp_enabled.
         """
         interval: float = float(self._preset.rp_interval_s)
         while True:
@@ -3191,7 +3207,8 @@ class SIADaemon(BaseDaemon):
             except asyncio.CancelledError:
                 self._rp_exchange_done.set()
                 raise
-            await asyncio.sleep(interval)
+            delay = min(interval, RP_RETRY_DELAY_S) if self._rp_retry_pending else interval
+            await asyncio.sleep(delay)
 
     # ===== TASK 7 (Story 5-3): on_message — ALARM DISPATCH FROM PHP =====
 

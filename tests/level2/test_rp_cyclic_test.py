@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from resources.siadc09d.daemon import SUPERVISION_NAK_RESENDS, SIADaemon, SM1State, SM2State
+from resources.siadc09d.daemon import RP_RETRY_DELAY_S, SUPERVISION_NAK_RESENDS, SIADaemon, SM1State, SM2State
 from resources.siadc09d.error_handler import ErrorCode
 from resources.siadc09d.sia_protocol import parse_frame_header
 from resources.siadc09d.sia_transport import SIATransportError
@@ -307,6 +307,178 @@ async def test_rp_loop_first_frame_before_sleep_then_period_after_exchange() -> 
         await asyncio.gather(task, return_exceptions=True)
     # Assert: sleep of the interval only after the release
     assert events == ["enqueue", "sleep:60.0", "enqueue"]
+
+
+async def _rp_loop_sleep_after(daemon: SIADaemon) -> float:
+    """Run _rp_loop through one exchange and return the first sleep delay."""
+    delays: list[float] = []
+    slept = asyncio.Event()
+
+    async def spy_enqueue() -> None:
+        daemon._rp_exchange_done.clear()
+        if not delays:
+            await daemon._send_rp()
+            daemon._rp_exchange_done.set()
+
+    async def spy_sleep(delay: float) -> None:
+        delays.append(delay)
+        slept.set()
+        await asyncio.Event().wait()  # park until cancelled
+
+    daemon._enqueue_rp = spy_enqueue
+    with patch("resources.siadc09d.daemon.asyncio.sleep", new=spy_sleep):
+        task = asyncio.create_task(daemon._rp_loop())
+        await asyncio.wait_for(slept.wait(), timeout=2)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    return delays[0]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("outcome", "expected_delay"),
+    [
+        ({"status": "timeout", "raw_nak": None}, RP_RETRY_DELAY_S),
+        ({"status": "tcp_drop", "raw_nak": None}, RP_RETRY_DELAY_S),
+        (SIATransportError("boom"), RP_RETRY_DELAY_S),
+        ({"status": "ack", "raw_nak": None}, 7200.0),
+        ({"status": "duh", "raw_nak": None, "raw_response": b'\nA8080012"DUH"0001L0#4596[]\r'}, 7200.0),
+        ({"status": "nak", "raw_nak": None}, 7200.0),
+    ],
+    ids=["timeout", "tcp_drop", "transport_error", "ack", "duh", "nak"],
+)
+async def test_rp_next_delay_depends_on_whether_the_csr_received_it(
+    outcome: object, expected_delay: float
+) -> None:
+    """
+    Short retry only when the CSR received nothing (rp_interval_s = 2 h).
+
+    Expected result:
+    - timeout, TCP drop and transport error: next RP after RP_RETRY_DELAY_S
+    - ACK, DUH and NAK (after its re-sends): next RP after rp_interval_s
+    """
+    daemon = _make_daemon()
+    daemon._preset = dataclasses.replace(daemon._preset, rp_interval_s=7200.0)
+    daemon._tcp_reconnect_loop = AsyncMock()
+    if isinstance(outcome, Exception):
+        daemon._sia_transport.send_frame = AsyncMock(side_effect=outcome)
+    else:
+        daemon._sia_transport.send_frame = AsyncMock(return_value=outcome)
+    # Assert: delay chosen from the outcome
+    assert await _rp_loop_sleep_after(daemon) == expected_delay
+
+
+@pytest.mark.asyncio
+async def test_rp_connect_timeout_then_short_retry_then_normal_period() -> None:
+    """
+    The 2026-12-17 07:33 case with rp_interval_s = 2 h, through the real _rp_loop.
+
+    Expected result:
+    - connect timeout: one strike, next RP after RP_RETRY_DELAY_S (not 7200 s)
+    - the retry is ACKed: strike counter 0, next RP after rp_interval_s
+    """
+    daemon = _make_daemon()
+    daemon._preset = dataclasses.replace(daemon._preset, rp_interval_s=7200.0)
+    daemon._sia_transport.send_frame = AsyncMock(
+        side_effect=[SIATransportError("TCP connect timeout (5.0s)"), dict(_ACK)]
+    )
+    delays: list[float] = []
+    strikes: list[int] = []
+    done = asyncio.Event()
+
+    async def run_exchange() -> None:
+        await daemon._send_rp()
+        daemon._rp_exchange_done.set()
+
+    async def spy_enqueue() -> None:
+        daemon._rp_exchange_done.clear()
+        await run_exchange()
+
+    async def spy_sleep(delay: float) -> None:
+        delays.append(delay)
+        strikes.append(daemon._strike_counter)
+        if len(delays) == 2:
+            done.set()
+            await asyncio.Event().wait()  # park until cancelled
+
+    daemon._enqueue_rp = spy_enqueue
+    with patch("resources.siadc09d.daemon.asyncio.sleep", new=spy_sleep):
+        task = asyncio.create_task(daemon._rp_loop())
+        await asyncio.wait_for(done.wait(), timeout=2)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    # Assert: short delay after the miss, normal period after the ACK
+    assert delays == [RP_RETRY_DELAY_S, 7200.0]
+    # Assert: one strike after the miss, none after the ACK
+    assert strikes == [1, 0]
+
+
+@pytest.mark.asyncio
+async def test_rp_retry_waits_in_queue_while_tcp_reconnecting_then_is_sent() -> None:
+    """
+    A retry RP queued during TCP_RECONNECTING is held by the consumer gate, then sent.
+
+    Expected result:
+    - _send_rp not called while SM1 is TCP_RECONNECTING
+    - called once as soon as SM1 leaves TCP_RECONNECTING
+    """
+    daemon = _make_daemon()
+    daemon._set_sm1_state(SM1State.TCP_RECONNECTING)
+    sent = asyncio.Event()
+
+    async def fake_send_rp() -> None:
+        sent.set()
+
+    daemon._send_rp = fake_send_rp
+    await daemon._enqueue_rp()
+    consumer = asyncio.create_task(daemon._queue_consumer())
+    try:
+        # Assert: held while the reconnect is in progress
+        with pytest.raises(asyncio.TimeoutError):
+            await asyncio.wait_for(sent.wait(), timeout=0.05)
+        daemon._set_sm1_state(SM1State.INITIALIZING)
+        # Assert: sent once the reconnect succeeded
+        await asyncio.wait_for(sent.wait(), timeout=2)
+    finally:
+        consumer.cancel()
+        await asyncio.gather(consumer, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_rp_retry_flag_cleared_by_a_later_ack() -> None:
+    """
+    A timeout then an ACK: the short delay applies once, then the normal period returns.
+
+    Expected result:
+    - flag set after the timeout, cleared after the ACK
+    """
+    daemon = _make_daemon()
+    daemon._sia_transport.send_frame = AsyncMock(return_value={"status": "timeout", "raw_nak": None})
+    await daemon._send_rp()
+    # Assert: retry pending after the miss
+    assert daemon._rp_retry_pending is True
+    daemon._sia_transport.send_frame = AsyncMock(return_value=dict(_ACK))
+    await daemon._send_rp()
+    # Assert: back to the normal period after the ACK
+    assert daemon._rp_retry_pending is False
+
+
+@pytest.mark.asyncio
+async def test_rp_bad_key_does_not_schedule_a_short_retry() -> None:
+    """
+    An encryption-key error sends nothing and keeps the normal period.
+
+    Expected result:
+    - flag stays False after a previous miss
+    """
+    daemon = _make_daemon()
+    daemon._rp_retry_pending = True
+    daemon._encryption_config_error = MagicMock(return_value=True)
+    daemon._enter_encryption_config_error = AsyncMock()
+    await daemon._send_rp()
+    # Assert: flag reset, nothing sent
+    assert daemon._rp_retry_pending is False
+    assert daemon._sia_transport.send_frame.await_count == 0
 
 
 @pytest.mark.asyncio
