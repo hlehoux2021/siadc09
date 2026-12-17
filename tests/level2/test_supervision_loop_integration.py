@@ -1159,8 +1159,9 @@ async def test_update_info_commands_full_payload_healthy():
     """_update_info_commands(None) builds full payload from current SM1/SM2 state.
 
     Expected result:
-    - Payload includes supervision_state, supervision_label, event_state, event_label
-    - All values match SM1=HEALTHY / SM2=IDLE
+    - Payload includes supervision_state, supervision_label
+    - event_state/event_label are omitted while SM2=IDLE (startup-only state:
+      the persisted values of the previous run stay untouched)
     """
     daemon = _make_daemon()
     daemon._sm1_state = SM1State.HEALTHY
@@ -1179,9 +1180,9 @@ async def test_update_info_commands_full_payload_healthy():
     # Assert: supervision values from HEALTHY state
     assert payload["supervision_state"] == 2
     assert payload["supervision_label"] == "Connexion OK"
-    # Assert: event values from IDLE state
-    assert payload["event_state"] == 0
-    assert payload["event_label"] == "Inactif"
+    # Assert: event values omitted while SM2 is IDLE
+    assert "event_state" not in payload
+    assert "event_label" not in payload
 
 
 @pytest.mark.asyncio

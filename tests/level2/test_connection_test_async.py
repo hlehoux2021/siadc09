@@ -116,7 +116,8 @@ async def test_send_raw_once_close_called_after_start_failure():
 
     Expected result:
     - Transport.close() called despite start() failure
-    - Returns {"status": "timeout"} (error mapped to timeout)
+    - Returns status "network" (transport error without a known cause) with the
+      technical cause in the "error" key
     """
     fake_t = FakeTransport(start_error=SIATransportError("bind failed"))
 
@@ -125,8 +126,10 @@ async def test_send_raw_once_close_called_after_start_failure():
 
     # Assert: close() called in finally block
     assert fake_t.closed is True
-    # Assert: SIATransportError mapped to timeout
-    assert result == {"status": "timeout"}
+    # Assert: SIATransportError mapped to the "network" diagnostic status
+    assert result["status"] == "network"
+    # Assert: technical cause kept for the log
+    assert "bind failed" in result["error"]
 
 
 @pytest.mark.asyncio
@@ -136,7 +139,7 @@ async def test_send_raw_once_close_called_after_send_frame_error():
 
     Expected result:
     - Transport.close() called after send_frame raises SIATransportError
-    - Returns {"status": "timeout"}
+    - Returns status "network" with the technical cause in the "error" key
     """
     fake_t = FakeTransport(send_error=SIATransportError("socket error"))
 
@@ -145,8 +148,10 @@ async def test_send_raw_once_close_called_after_send_frame_error():
 
     # Assert: close() called in finally block
     assert fake_t.closed is True
-    # Assert: transport error mapped to timeout
-    assert result == {"status": "timeout"}
+    # Assert: transport error mapped to the "network" diagnostic status
+    assert result["status"] == "network"
+    # Assert: technical cause kept for the log
+    assert "socket error" in result["error"]
 
 
 @pytest.mark.asyncio
@@ -338,31 +343,33 @@ async def test_send_raw_once_one_timeout_does_not_affect_other():
 
 
 @pytest.mark.asyncio
-async def test_send_raw_once_oserror_mapped_to_timeout():
+async def test_send_raw_once_oserror_mapped_to_network():
     """
-    _send_raw_once() maps OSError (network unreachable, socket failure) to
-    {"status": "timeout"} — it never propagates network exceptions to caller.
+    _send_raw_once() maps an OSError without a specific errno to the "network"
+    diagnostic status — it never propagates network exceptions to the caller.
 
     Expected result:
-    - OSError during start → {"status": "timeout"}
+    - OSError during start → status "network" with the cause in "error"
     """
     fake_t = FakeTransport(start_error=OSError("Network unreachable"))
 
     with patch("resources.siadc09d.siadc09d.SIAUDPTransport", return_value=fake_t):
         result = await _send_raw_once("host", 5000, "udp", b"frame", timeout=5)
 
-    # Assert: OSError mapped to timeout (not propagated)
-    assert result == {"status": "timeout"}
+    # Assert: OSError mapped to "network" (not propagated)
+    assert result["status"] == "network"
+    # Assert: technical cause kept for the log
+    assert "Network unreachable" in result["error"]
 
 
 @pytest.mark.asyncio
-async def test_send_raw_once_unexpected_exception_mapped_to_timeout():
+async def test_send_raw_once_unexpected_exception_mapped_to_internal():
     """
-    _send_raw_once() maps unexpected exceptions (RuntimeError, etc.) to
-    {"status": "timeout"} — the caller (run_connection_test) never crashes.
+    _send_raw_once() maps unexpected exceptions (RuntimeError, etc.) to the
+    "internal" diagnostic status — the caller (run_connection_test) never crashes.
 
     Expected result:
-    - Unexpected exception → {"status": "timeout"}
+    - Unexpected exception → status "internal" with the cause in "error"
     - Transport still closed
     """
     fake_t = FakeTransport(send_error=RuntimeError("unexpected"))
@@ -370,8 +377,10 @@ async def test_send_raw_once_unexpected_exception_mapped_to_timeout():
     with patch("resources.siadc09d.siadc09d.SIAUDPTransport", return_value=fake_t):
         result = await _send_raw_once("host", 5000, "udp", b"frame", timeout=5)
 
-    # Assert: unexpected error mapped to timeout
-    assert result == {"status": "timeout"}
+    # Assert: unexpected error mapped to "internal"
+    assert result["status"] == "internal"
+    # Assert: technical cause kept for the log
+    assert "unexpected" in result["error"]
     # Assert: close still called
     assert fake_t.closed is True
 

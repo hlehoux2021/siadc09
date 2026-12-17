@@ -150,7 +150,8 @@ class TestUpdateInfoCommands:
         Expected:
         - Exactly one payload in captured list
         - type == 'info_update'
-        - All 4 state fields present with integer values
+        - Supervision fields present with integer state
+        - event_state/event_label omitted while SM2 is IDLE (startup-only state)
         """
         await daemon._update_info_commands()
         assert len(captured_payloads) == 1  # exactly one callback
@@ -158,9 +159,24 @@ class TestUpdateInfoCommands:
         assert p["type"] == "info_update"  # type field matches
         assert "supervision_state" in p  # supervision state included
         assert "supervision_label" in p  # supervision label included
+        assert isinstance(p["supervision_state"], int)  # int, not bool
+        assert "event_state" not in p  # SM2 IDLE: event state omitted
+        assert "event_label" not in p  # SM2 IDLE: event label omitted
+
+    @pytest.mark.asyncio
+    async def test_update_info_commands_includes_event_fields_after_idle(
+        self, daemon: SIADaemon, captured_payloads: list[dict]
+    ) -> None:
+        """AC1/AC8: once SM2 leaves IDLE, event fields are part of the payload.
+
+        Expected:
+        - SM2=CONFIRMED → event_state is an int and event_label is present
+        """
+        daemon._sm2_state = SM2State.CONFIRMED
+        await daemon._update_info_commands()
+        p = captured_payloads[0]
         assert "event_state" in p  # event state included
         assert "event_label" in p  # event label included
-        assert isinstance(p["supervision_state"], int)  # int, not bool
         assert isinstance(p["event_state"], int)  # int, not bool
 
     @pytest.mark.asyncio
