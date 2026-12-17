@@ -11,6 +11,7 @@ SIA DC-09-2021.17 protocol implementation (Internet Protocol Event Reporting).
 
 ## Git
 - Commit only when the user asks, or after the user has approved it beforehand. This holds inside a workflow too (BMad "Commit" step included): finish the work, report it, and wait for the go-ahead.
+- Always show the full commit message (and the file list) and wait for the user's validation of that message before committing; a general "commit" request does not validate a message the user has not seen.
 - Never push without an explicit request.
 
 ## Architecture
