@@ -66,12 +66,14 @@ File: `docs/fr_FR/changelog.md`, French, newest version first.
 
 ## Publication order
 
-1. One commit on `dev`: `pluginVersion`, `DAEMON_VERSION`, changelog entry.
-2. `python3 -m pytest tests/level1/` (at least `test_daemon_version.py`).
-3. `git push`.
-4. Run `publish-beta` (above) and check `origin/beta`. The documentation site follows (see "Documentation site").
-4b. On the plugin page of the Jeedom Market, click **Synchroniser beta**. Without it the Market keeps serving the previous beta, even though `origin/beta` is up to date.
-5. Stable release only: fast-forward `master`, tag `vX.Y.Z` on the published commit, then follow the Market procedure.
+1. Review the user documentation (`docs/fr_FR/`) against the changes since the last beta; update the pages that describe changed behaviour. Say "doc unchanged" when nothing applies.
+2. One commit on `dev`: `pluginVersion`, `DAEMON_VERSION`, changelog entry (and the doc updates from step 1, if any).
+3. `python3 -m pytest tests/level1/` (at least `test_daemon_version.py`).
+4. `git push`.
+5. Run `publish-beta` (above) and check `origin/beta`. The documentation site follows (see "Documentation site").
+5b. On the plugin page of the Jeedom Market, click **Synchroniser beta**. Without it the Market keeps serving the previous beta, even though `origin/beta` is up to date.
+6. Once the Market is synchronised and `/fr_FR/changelog` shows the new section, post an announcement on community.jeedom.com: link to the changelog, two or three highlights, and the daemon restart instruction. Draft it for the author to review; never publish it unasked.
+7. Stable release only: fast-forward `master`, tag `vX.Y.Z` on the published commit, then follow the Market procedure.
 
 ## Documentation site
 
