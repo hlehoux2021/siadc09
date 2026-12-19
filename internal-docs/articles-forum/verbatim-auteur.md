@@ -203,3 +203,30 @@ Titre de l'article 9 :
 > Les Vigi sont un peu juste pour la vision de nuit ; j'en ai mis une dans le garage en sous-sol et l'autre sur une zone mieux éclairée.
 > J'ai aussi 2 cameras sans marque chinoises très peu chers mais qui sont quasi aveugles la nuit - pas utile pour la surveillance.
 > tu peux corriger les typos
+
+## 12. Article 4 : stockage (matière du chapitre 4a, collée par l'auteur le 2026-12-19)
+
+> /mnt/frigate-pool est un montage mergerfs sur pve. Il présente comme un seul dossier deux disques réels, que Frigate ne distingue pas. Frigate le voit en /media/frigate, via mp0: /mnt/frigate-pool,mp=/media/frigate dans la config du conteneur.
+>
+> Branche /mnt/local-frigate : LV thin pve/frigate-local, 70 Go, ext4 -m 0. Reçoit toutes les écritures. Le dossier sous le point de montage est chattr +i : si le volume ne se monte pas, l'écriture échoue au lieu de remplir pve-root.
+> Branche /mnt/frigate-nas : NFSv4 vers le partage /volume4/frigate du NAS. Archive. Le script y déplace ce qui a plus de 4 h.
+>
+> Options mergerfs (ligne fstab) :
+> - /mnt/frigate-nas=NC : la branche NAS est retirée des créations. Frigate peut lire, supprimer et renommer dessus, mais jamais créer de nouveau fichier ou dossier. Sinon son uid, inconnu du NAS, créerait des dossiers illisibles pour le script.
+> - category.create=ff : le premier disque qui accepte la création gagne. Avec NC sur le NAS, c'est donc toujours le local.
+> - minfreespace=10G : sous 10 Go libres, une branche est écartée des créations. Sans autre branche, tout nouveau chemin échoue en EROFS.
+> - moveonenospc=true : filtré de la même façon, une écriture ne glisse jamais vers le NAS.
+>
+> Ce qui y vit aujourd'hui : 242 Go au total : ~199 Go sur le NAS et ~43 Go en local. Un dossier par jour, en UTC, puis un par heure : recordings/2026-12-19/08/. Un segment archivé garde le même chemin dans le pool et reste lisible. Seule la branche qui le porte change.
+>
+> Pièges propres au pool : écrire directement dans /mnt/frigate-pool fait toujours passer par mergerfs, donc par le local. Le script d'archivage contourne le pool : il lit la branche locale et écrit sur la branche NFS. Après toute modification d'une règle NFS sur DSM, il faut un exportfs -ra côté NAS.
+>
+> (note de l'auteur) Le README parle encore du 102 alors que Frigate est maintenant dans le 114, je ne sais donc pas si ce mp0 y est identique.
+
+## 13. Article 4 : pourquoi go2rtc (section 4, les flux)
+
+> 2 oui le plugin frigate permet d'afficher les cameras.
+> 1 les points pour moi
+> rendre facilement accessible depuis internet sans exposer les cameras directement
+> fournir facilemlent le format exploitable par un télésurveilleur quelle que soit la marque de la cameras
+> ne pas surcharger les cameras
