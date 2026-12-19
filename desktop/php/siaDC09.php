@@ -437,7 +437,7 @@ foreach ((eqLogic::byType('alarm') ?: []) as $siaDC09AlarmEq) {
 ?>
 													</select>
 													<a class="btn btn-primary btn-sm" id="bt_linkAlarm" style="margin-top:6px;"><i class="fas fa-link"></i> {{Lier au plugin Alarme}}</a>
-													<p class="siaDC09-help">{{Écrit les commandes siaDC09 dans les actions de l'équipement Alarme choisi (armement, désarmement, remise à zéro, alarme intrusion, prefetch). Vous pouvez relier à nouveau après un changement de zones.}}</p>
+													<p class="siaDC09-help">{{Écrit les commandes siaDC09 dans les actions de l'équipement Alarme choisi (armement, désarmement, remise à zéro, alarme intrusion, création de l'événement Frigate). Vous pouvez relier à nouveau après un changement de zones.}}</p>
 													<p class="siaDC09-help"><i class="fas fa-exclamation-triangle"></i> {{Fermez la page de cet équipement Alarme avant de lier : un enregistrement depuis cette page écraserait le résultat.}}</p>
 												</div>
 											</div>
@@ -455,7 +455,7 @@ foreach ((eqLogic::byType('alarm') ?: []) as $siaDC09AlarmEq) {
 											</table>
 										</div>
 										<p class="siaDC09-help">
-											<i class="fas fa-info-circle"></i> {{Le prefetch Frigate est câblé automatiquement pour les zones qui ont une caméra, à la liaison avec le plugin Alarme.}}
+											<i class="fas fa-info-circle"></i> {{La création de l'événement Frigate est câblée automatiquement pour les zones qui ont une caméra, à la liaison avec le plugin Alarme.}}
 										</p>
 										<div class="siaDC09-row" style="margin-top:14px;">
 											<div class="siaDC09-field siaDC09-w-wide">
