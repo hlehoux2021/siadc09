@@ -324,6 +324,7 @@ class siaDC09 extends eqLogic {
         $eq->setIsEnable(1);
         $eq->setIsVisible(1);
         $eq->setObject_id(null);
+        $eq->setCategory('security', 1);
         $eq->save();
         return $eq;
     }
